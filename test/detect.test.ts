@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { sceneFromDxf } from '../src/load.ts';
 import { detect, guessRoles, type Model } from '../src/model/detect.ts';
 import { plans, rooms, type Label } from '../src/model/rooms.ts';
+import { solids, walk } from '../src/model/solid.ts';
 import { UNITS } from '../src/view/measure.ts';
 
 const run = (bytes: Uint8Array) => {
@@ -19,6 +20,15 @@ describe('örnek planlar', () => {
     const r = run(readFileSync(`public/ornekler/${f}.dxf.txt`));
     report(f, r);
     expect(kinds(r.m)).toMatchObject({ door, window: win });
+    // Karakter her kapıdan iki yöne de geçer, hiçbir pencereden geçemez.
+    const S = solids(r.m);
+    for (const w of r.m.walls) for (const o of w.openings) {
+      const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), d = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l], c = o.s + o.w / 2, n = w.t / 2 + 0.3;
+      for (const k of [1, -1]) {
+        const e = walk(S, [w.a[0] + d[0] * c - d[1] * n * k, w.a[1] + d[1] * c + d[0] * n * k], d[1] * 2 * n * k, -d[0] * 2 * n * k, 0), side = ((e[1] - w.a[1]) * d[0] - (e[0] - w.a[0]) * d[1]) * k;
+        if (o.kind === 'window') expect(side).toBeGreaterThan(0); else expect(side).toBeLessThan(-w.t / 2);
+      }
+    }
   });
 });
 

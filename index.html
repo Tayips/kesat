@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>KESAT çizim görüntüleyici</title>
-<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, measure distances and areas with snapping, and turn a 2D floor plan into a 3D model: walls, doors and windows are detected, can be corrected by hand, and shown as a dollhouse view. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
+<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, measure distances and areas with snapping, and turn a 2D floor plan into a 3D model: walls, doors and windows are detected, can be corrected by hand, shown as a dollhouse view, and walked through with a game-style third-person character. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/src/style.css">
@@ -13,7 +13,7 @@
   <strong>KESAT</strong>
   <span id="name" title=""></span>
   <div id="modes" role="tablist" aria-label="Görünüm">
-    <button role="tab" data-mode="view" aria-selected="true">Çizim</button><button role="tab" data-mode="edit" aria-selected="false">Düzenle</button><button role="tab" data-mode="3d" aria-selected="false">3B</button>
+    <button role="tab" data-mode="view" aria-selected="true">Çizim</button><button role="tab" data-mode="edit" aria-selected="false">Düzenle</button><button role="tab" data-mode="3d" aria-selected="false">3B</button><button role="tab" data-mode="walk" aria-selected="false">Gez</button>
   </div>
   <label class="pick"><span class="sr">Örnek plan</span>
     <select id="sample"><option value="">Örnek planlar</option></select>
@@ -25,7 +25,14 @@
   <div id="work">
   <section id="stage" aria-label="Çizim alanı">
     <canvas id="gl"></canvas><canvas id="top"></canvas>
-    <div id="three" hidden><div id="tags"></div></div>
+    <div id="three" hidden><div id="tags"></div>
+      <div id="hud" hidden>
+        <div id="where"><b id="room"></b><span id="gap"></span></div>
+        <canvas id="map" width="360" height="300" title="Gitmek istediğiniz yere tıklayın"></canvas>
+        <p id="help"><span class="mouse"><b>W A S D</b> yürü, <b>Shift</b> koş, <b>Boşluk</b> zıpla. Sürükleyerek etrafa bakın, çift tıklarsanız fare kilitlenir.</span><span class="touch">Soldaki kolla yürüyün, sonuna kadar iterseniz koşar. Ekranı sürükleyerek bakın.</span></p>
+        <div id="stick"><i></i></div><button id="jump">Zıpla</button>
+      </div>
+    </div>
     <div id="hint" role="status"></div>
     <div id="busy" role="status" hidden><i></i><span></span></div>
     <div id="error" role="alert" hidden><p></p><button>Kapat</button></div>
@@ -43,6 +50,12 @@
       <button id="top3" title="Üstten bak (T)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 11h9M13 4v10m0 6v-3"/></svg>Üstten</button>
       <button id="names" aria-pressed="true" title="Oda adları"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Oda adları</button>
       <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>
+    </nav>
+    <nav class="tools" data-for="walk" aria-label="Gezinti araçları" hidden>
+      <button id="eye" title="Birinci / üçüncü şahıs (V)"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Bakış</button>
+      <button id="mapToggle" aria-pressed="true" title="Mini harita"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14m6-12v14"/></svg>Harita</button>
+      <button id="home" title="Başlangıç noktasına dön"><svg viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M6 9v11h12V9"/></svg>Başa dön</button>
+      <button id="full" title="Tam ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Tam ekran</button>
     </nav>
     <nav id="tools" class="tools" data-for="view" aria-label="Araçlar">
       <button data-tool="pan" aria-pressed="true" title="Gezin (Esc)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9 6m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3"/></svg>Gezin</button>

@@ -14,7 +14,11 @@ class Mesh3 {
 type Mat = 'wall' | 'cut' | 'floor' | 'wet' | 'glass' | 'frame' | 'door' | 'column';
 const v3 = ([x, y]: Pt, h: number) => [x, h, -y];
 
-export function modelMeshes(m: Model, floor: Floor): Record<Mat, Mesh3> {
+/** Kapı kanadı: menteşe noktası, kapalı ve açık yönü (plan açısı, radyan), eni ve boyu. */
+export interface Leaf { at: Pt; shut: number; open: number; w: number; h: number }
+
+export function modelMeshes(m: Model, floor: Floor): { mesh: Record<Mat, Mesh3>; leaves: Leaf[] } {
+  const leaves: Leaf[] = [];
   const out = {} as Record<Mat, Mesh3>;
   for (const k of ['wall', 'cut', 'floor', 'wet', 'glass', 'frame', 'door', 'column'] as Mat[]) out[k] = new Mesh3();
   /** Taban çokgeninin (saat yönünün tersine) h0-h1 arası prizması. */
@@ -66,48 +70,59 @@ export function modelMeshes(m: Model, floor: Floor): Record<Mat, Mesh3> {
         for (let i = 1; i < n; i++) { const c = s0 + (s1 - s0) * i / n; box(c - 0.02, c + 0.02, -0.03, 0.03, sill + f, head - f, kind, kind); }
         box(s0 + f, s1 - f, -0.008, 0.008, sill + f, head - f, 'glass', 'glass');
       } else {
-        // Kanat, plandaki gibi 90° açık durur.
-        const leaf = (s: number, w: number) => { const e = o.side * t, z = o.side * (t + w); box(s - 0.02, s + 0.02, Math.min(e, z), Math.max(e, z), 0.01, head - f, 'door', 'door'); };
+        const ang = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]), leaf = (s: number, width: number, end: boolean) => { const shut = ang + (end ? Math.PI : 0), open = shut + (end ? -1 : 1) * o.side * Math.PI / 2; leaves.push({ at: p(s, o.side * Math.max(0, t - 0.02)), shut, open, w: width, h: head - f - 0.01 }); };
         const width = s1 - s0 - 2 * f;
-        if (o.double) { leaf(s0 + f + 0.02, width / 2); leaf(s1 - f - 0.02, width / 2); } else leaf(o.hinge ? s1 - f - 0.02 : s0 + f + 0.02, width);
+        if (o.double) { leaf(s0 + f, width / 2, false); leaf(s1 - f, width / 2, true); } else leaf(o.hinge ? s1 - f : s0 + f, width, !!o.hinge);
       }
     }
   }
   for (const c of m.columns) prism(T.ShapeUtils.isClockWise(c.pts.map(q => new T.Vector2(q[0], q[1]))) ? [...c.pts].reverse() : c.pts, 0, (c.h ?? m.height) + 0.01, 'column', 'cut');
   for (const [x0, y0, x1, y1, r] of floor.rects) out[r >= 0 && /BANYO|WC|DUŞ|TUVALET|ISLAK|ÇAMAŞIR|BATH|TOILET|WET/i.test(floor.rooms[r].name.toLocaleUpperCase('tr')) ? 'wet' : 'floor'].quad([x0, 0, -y0], [x1, 0, -y0], [x1, 0, -y1], [x0, 0, -y1]);
-  return out;
+  return { mesh: out, leaves };
 }
 
 export class View3 {
-  private r: T.WebGLRenderer; private scene = new T.Scene(); private cam = new T.PerspectiveCamera(45, 1, 0.1, 2000);
-  private ctl: OrbitControls; private sun = new T.DirectionalLight(0xfff4e2, 2.2); private group = new T.Group(); private ground: T.Mesh;
+  readonly r: T.WebGLRenderer; readonly scene = new T.Scene(); readonly cam = new T.PerspectiveCamera(45, 1, 0.1, 2000);
+  private ctl: OrbitControls; private sky = new T.HemisphereLight(0xf4f7ff, 0xd9d0c2, 2.6); private groundColor = 0xcfdaf2; private fill = new T.DirectionalLight(0xdfe8ff, 0); private ceiling: T.Mesh | null = null; private roof: T.BufferGeometry | null = null;
+  leaves: { leaf: Leaf; o: T.Object3D; k: number }[] = []; walking = false;
+  private sun = new T.DirectionalLight(0xfff4e2, 2.2); private group = new T.Group(); private ground: T.Mesh;
   private mats: Record<Mat, T.MeshStandardMaterial>; private tags: { el: HTMLElement; at: T.Vector3 }[] = [];
   private raf = 0; private box = new T.Box3(); showNames = true;
 
-  constructor(private host: HTMLElement, private labels: HTMLElement) {
+  constructor(readonly host: HTMLElement, private labels: HTMLElement) {
     this.r = new T.WebGLRenderer({ antialias: true });
     this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
     host.prepend(this.r.domElement);
     const mat = (color: number, o: Partial<T.MeshStandardMaterialParameters> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.9, ...o });
     this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), wet: mat(0xb9cdd6, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1) };
-    this.scene.add(new T.HemisphereLight(0xf4f7ff, 0xd9d0c2, 2.6), this.sun, this.sun.target, this.group);
+    this.scene.add(this.sky, this.sun, this.sun.target, this.fill, this.group); this.fill.position.set(0.8, 0.5, 0.35);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.03;
     this.ground = new T.Mesh(new T.CircleGeometry(1, 64), mat(0xffffff)); this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -0.03; this.ground.receiveShadow = true; this.scene.add(this.ground);
     this.ctl = new OrbitControls(this.cam, this.r.domElement);
-    this.ctl.maxPolarAngle = Math.PI / 2 - 0.02; this.ctl.zoomToCursor = true; this.ctl.addEventListener('change', () => this.draw());
+    this.ctl.maxPolarAngle = Math.PI / 2 - 0.02; this.ctl.zoomToCursor = true; this.ctl.addEventListener('change', () => { if (!this.walking) this.draw(); });
     new ResizeObserver(() => this.size()).observe(host);
   }
   private size() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.render(); }
 
-  dark(on: boolean) { const c = on ? 0x0d1a3a : 0xe4ebfa; this.scene.background = new T.Color(c); this.scene.fog = null; (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x1a2c5c : 0xcfdaf2); this.draw(); }
+  dark(on: boolean) { const c = on ? 0x0d1a3a : 0xe4ebfa; this.scene.background = new T.Color(c); this.scene.fog = null; this.groundColor = on ? 0x1a2c5c : 0xcfdaf2; if (!this.walking) (this.ground.material as T.MeshStandardMaterial).color.set(this.groundColor); this.draw(); }
 
   load(m: Model, floor: Floor, refit: boolean) {
-    for (const o of this.group.children) (o as T.Mesh).geometry.dispose();
-    this.group.clear();
-    for (const [k, b] of Object.entries(modelMeshes(m, floor)) as [Mat, Mesh3][]) if (b.pos.length) {
+    for (const o of this.group.children) o.traverse(q => { if (q instanceof T.Mesh) (q.geometry as T.BufferGeometry).dispose(); });
+    this.group.clear(); this.leaves = [];
+    const built = modelMeshes(m, floor);
+    for (const [k, b] of Object.entries(built.mesh) as [Mat, Mesh3][]) if (b.pos.length) {
       const o = new T.Mesh(b.geometry(), this.mats[k]); o.receiveShadow = k !== 'glass'; o.castShadow = k !== 'glass' && k !== 'floor' && k !== 'wet'; this.group.add(o);
     }
+    for (const leaf of built.leaves) {
+      const o = new T.Group(), g = new T.BoxGeometry(leaf.w, leaf.h, 0.04).translate(leaf.w / 2, leaf.h / 2 + 0.01, 0), b = new T.Mesh(g, this.mats.door); b.castShadow = b.receiveShadow = true;
+      for (const z of [-0.045, 0.045]) { const k = new T.Mesh(new T.BoxGeometry(0.11, 0.018, 0.018).translate(leaf.w - 0.11, 1.02, z), this.mats.frame); o.add(k); }
+      o.add(b); o.position.set(leaf.at[0], 0, -leaf.at[1]); this.group.add(o); this.leaves.push({ leaf, o, k: 1 });
+    }
+    this.swing(() => 1, 1);
+    const top = m.height - 0.06, roof = new Mesh3(); // duvar tepesinden az aşağıda: birleşimden güneş sızmasın
+    for (const [x0, y0, x1, y1] of floor.rects) roof.quad([x0, top, -y0], [x1, top, -y0], [x1, top, -y1], [x0, top, -y1]);
+    this.roof = roof.pos.length ? roof.geometry() : null;
     this.labels.replaceChildren();
     this.tags = floor.rooms.filter(r => r.area > 1.5).map(r => { const el = document.createElement('span'), b = document.createElement('b'); b.textContent = r.name || 'Oda'; el.append(b, ` ${r.area.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`); this.labels.append(el); return { el, at: new T.Vector3(r.at[0], 0.05, -r.at[1]) }; });
     if (this.group.children.length) this.box.setFromObject(this.group);
@@ -118,7 +133,11 @@ export class View3 {
     this.r.shadowMap.needsUpdate = true;
     if (refit) this.fit(); else this.draw();
   }
+  /** Gezintiden dönünce modele kaldığı yerden bakar. */
+  private saved: { p: T.Vector3; near: number; far: number } | null = null;
+  back() { if (this.saved) { this.cam.position.copy(this.saved.p); this.cam.near = this.saved.near; this.cam.far = this.saved.far; this.cam.updateProjectionMatrix(); this.saved = null; this.ctl.update(); } this.draw(); }
   fit(top = false) {
+    this.saved = null;
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (w && h) { this.r.setSize(w, h, false); this.cam.aspect = w / h; }
     const c = this.box.getCenter(new T.Vector3()), s = this.box.getSize(new T.Vector3()), dir = (top ? new T.Vector3(0, 1, 0.0005) : new T.Vector3(0.23, 0.78, 0.62)).normalize();
@@ -134,9 +153,27 @@ export class View3 {
     }
     this.ctl.update(); this.draw();
   }
+  /** Kanatları istenen açıklığa (0 kapalı, 1 açık) en çok step kadar yaklaştırır. */
+  swing(want: (l: Leaf) => number, step: number) {
+    let moved = false;
+    for (const l of this.leaves) { const w = want(l.leaf), k = l.k + Math.max(-step, Math.min(step, w - l.k)); if (k !== l.k || step >= 1) { l.k = k; moved = true; const e = k * k * (3 - 2 * k); l.o.rotation.y = l.leaf.shut + (l.leaf.open - l.leaf.shut) * e; } }
+    if (moved) this.r.shadowMap.needsUpdate = true;
+  }
+  /** Gezinti: tavan kapanır, kamera kumandası karaktere geçer. */
+  indoor(on: boolean) {
+    if (on && !this.walking) this.saved = { p: this.cam.position.clone(), near: this.cam.near, far: this.cam.far };
+    this.walking = on; this.ctl.enabled = !on; this.labels.hidden = on;
+    this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.fill.intensity = on ? 0.9 : 0; this.sun.intensity = on ? 1.9 : 2.2; this.sky.intensity = on ? 2.2 : 2.6;
+    (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x8fa67c : this.groundColor);
+    if (this.ceiling) { this.scene.remove(this.ceiling); this.ceiling.geometry.dispose(); this.ceiling = null; }
+    if (on && this.roof) { this.ceiling = new T.Mesh(this.roof.clone(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: T.DoubleSide })); this.ceiling.castShadow = this.ceiling.receiveShadow = true; this.scene.add(this.ceiling); }
+    if (!on) this.swing(() => 1, 1);
+    this.r.shadowMap.needsUpdate = true;
+  }
   draw() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.render(); }); }
   render() {
     this.r.render(this.scene, this.cam);
+    if (this.walking) return;
     const w = this.host.clientWidth, h = this.host.clientHeight, p = new T.Vector3(), used: [number, number][] = [];
     for (const t of this.tags) {
       p.copy(t.at).project(this.cam);

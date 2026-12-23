@@ -4,6 +4,7 @@ import { fmtArea, fmtLength, guessUnit, pathLength, polyArea, SnapIndex, UNITS }
 import { Editor, type EditTool } from './edit.ts';
 import { View, type Rgb } from './view/view.ts';
 import type { View3 } from './view/three.ts';
+import type { Walker } from './view/walk.ts';
 import type { Reply } from './process.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,8 +23,8 @@ const BGS: Rgb[] = [[255, 255, 255], [20, 22, 26], [18, 48, 128]];
 const top = $<HTMLCanvasElement>('top'), hint = $('hint');
 type Tool = 'pan' | 'dist' | 'area';
 interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
-type Mode = 'view' | 'edit' | '3d';
-let editor: Editor, v3: View3 | null = null, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
+type Mode = 'view' | 'edit' | '3d' | 'walk';
+let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
 let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
 let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
 
@@ -76,19 +77,24 @@ function model() {
 }
 async function setMode(m: Mode) {
   if (!scene) return;
-  mode = m;
+  mode = m; walker?.stop();
   if (m !== 'view') { setTool('pan'); model(); }
   document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
   document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
-  $('layers').hidden = m !== 'view'; $('model').hidden = m === 'view'; $('three').hidden = m !== '3d';
+  $('layers').hidden = m !== 'view'; $('model').hidden = m !== 'edit' && m !== '3d'; $('three').hidden = m !== '3d' && m !== 'walk'; $('hud').hidden = m !== 'walk';
   if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
   view.draw();
-  if (m === '3d') {
-    if (!v3) {
+  if (m === '3d' || m === 'walk') {
+    if (!v3 || !walker) {
       busy('3B motoru yükleniyor');
-      try { const { View3 } = await import('./view/three.ts'); v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
+      try { const [{ View3 }, { Walker }] = await Promise.all([import('./view/three.ts'), import('./view/walk.ts')]);
+        v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0);
+        walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help') }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
-    if (mode === '3d') { v3.load(editor.model, editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
+    if (mode !== '3d' && mode !== 'walk') return;
+    if (dirty3 !== 'no') { v3.load(editor.model, editor.floor, dirty3 === 'fit'); if (dirty3 === 'fit') fresh = true; dirty3 = 'no'; }
+    if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(editor.model, editor.floor, fresh); fresh = false; }
+    else v3.back();
   }
 }
 let dirty3: 'no' | 'yes' | 'fit' = 'fit';
@@ -262,6 +268,10 @@ $('allOn').onclick = () => all(255); $('allOff').onclick = () => all(0); $('find
 $('unit').onchange = e => { unit = Number((e.target as HTMLSelectElement).value); ready3 = false; if (mode !== 'view') void setMode(mode); view.draw(); };
 document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => { b.onclick = () => void setMode(b.dataset.mode as Mode); });
 document.querySelectorAll<HTMLElement>('[data-edit]').forEach(b => { b.onclick = () => editor.setTool(b.dataset.edit as EditTool); });
+$('eye').onclick = () => walker?.toggleView(); $('home').onclick = () => walker?.reset();
+$('mapToggle').onclick = () => { const on = $('map').hidden; $('map').hidden = !on; $('mapToggle').setAttribute('aria-pressed', String(on)); };
+$('full').onclick = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void $('stage').requestFullscreen?.().catch(() => { hint.textContent = 'Tam ekran burada kullanılamıyor'; setTimeout(() => { if (mode === 'walk') hint.textContent = ''; }, 2500); }); };
+document.querySelectorAll<HTMLElement>('.tools button').forEach(b => b.addEventListener('click', () => { if (mode === 'walk') b.blur(); }));
 $('undo').onclick = () => editor.undo();
 $('fit3').onclick = () => v3?.fit(); $('top3').onclick = () => v3?.fit(true);
 $('names').onclick = () => { if (!v3) return; v3.showNames = !v3.showNames; $('names').setAttribute('aria-pressed', String(v3.showNames)); v3.draw(); };
@@ -273,6 +283,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'z' && mode !== 'view') { e.preventDefault(); editor.undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === 'k') return panel();
+  if (mode === 'walk') return;
   if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); return; }
   if (mode === 'edit') { if (k === 'escape') editor.cancel(); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
   if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
