@@ -92,16 +92,22 @@ async function setMode(m: Mode) {
         walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help') }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
     if (mode !== '3d' && mode !== 'walk') return;
-    if (dirty3 !== 'no') { v3.load(editor.model, editor.floor, dirty3 === 'fit'); if (dirty3 === 'fit') fresh = true; dirty3 = 'no'; }
-    if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(editor.model, editor.floor, fresh); fresh = false; }
+    if (dirty3 !== 'no') { v3.load(shown(), editor.floor, dirty3 === 'fit'); if (dirty3 === 'fit') fresh = true; dirty3 = 'no'; }
+    if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(shown(), editor.floor, fresh); fresh = false; }
     else v3.back();
   }
+}
+let furn = true;
+const shown = () => (furn ? editor.model : { ...editor.model, items: [] });
+function toggleFurn() {
+  furn = !furn; document.querySelectorAll<HTMLElement>('.furn').forEach(b => b.setAttribute('aria-pressed', String(furn)));
+  dirty3 = dirty3 === 'fit' ? 'fit' : 'yes'; void setMode(mode);
 }
 let dirty3: 'no' | 'yes' | 'fit' = 'fit';
 function modelChanged(refit: boolean) {
   if (refit) planBounds = null;
   dirty3 = refit || dirty3 === 'fit' ? 'fit' : 'yes';
-  if (mode === '3d' && v3) { v3.load(editor.model, editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
+  if (mode === '3d' && v3) { v3.load(shown(), editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
   if (mode === 'edit' && refit) focusPlan();
 }
 /** Düzenlemeye geçince seçili kat planını ekrana getirir; aynı plana ikinci kez dokunmaz. */
@@ -272,6 +278,7 @@ $('eye').onclick = () => walker?.toggleView(); $('home').onclick = () => walker?
 $('mapToggle').onclick = () => { const on = $('map').hidden; $('map').hidden = !on; $('mapToggle').setAttribute('aria-pressed', String(on)); };
 $('full').onclick = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void $('stage').requestFullscreen?.().catch(() => { hint.textContent = 'Tam ekran burada kullanılamıyor'; setTimeout(() => { if (mode === 'walk') hint.textContent = ''; }, 2500); }); };
 document.querySelectorAll<HTMLElement>('.tools button').forEach(b => b.addEventListener('click', () => { if (mode === 'walk') b.blur(); }));
+document.querySelectorAll<HTMLElement>('.furn').forEach(b => { b.onclick = toggleFurn; });
 $('undo').onclick = () => editor.undo();
 $('fit3').onclick = () => v3?.fit(); $('top3').onclick = () => v3?.fit(true);
 $('names').onclick = () => { if (!v3) return; v3.showNames = !v3.showNames; $('names').setAttribute('aria-pressed', String(v3.showNames)); v3.draw(); };
@@ -283,6 +290,7 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'z' && mode !== 'view') { e.preventDefault(); editor.undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === 'k') return panel();
+  if (k === 'e' && (mode === 'walk' || mode === '3d')) return toggleFurn();
   if (mode === 'walk') return;
   if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); return; }
   if (mode === 'edit') { if (k === 'escape') editor.cancel(); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }

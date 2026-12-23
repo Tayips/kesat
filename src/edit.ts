@@ -1,16 +1,17 @@
 import type { Scene } from './scene/build.ts';
 import { inside, type Pt } from './scene/geom.ts';
 import { along, corners, detect, guessRoles, opening, within, type Kind, type Model, type Opening, type Role, type Roles, type Wall } from './model/detect.ts';
+import { furnish, FURN, outline } from './model/furniture.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
 import type { View } from './view/view.ts';
 
 export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column';
-interface Sel { type: 'wall' | 'opening' | 'column'; i: number; o?: Opening }
+interface Sel { type: 'wall' | 'opening' | 'column' | 'item'; i: number; o?: Opening }
 interface Saved { roles: Record<Role, string[]>; plan: number; model: Model }
 interface Drag { kind: 'a' | 'b' | 'opening'; wall: Wall; o?: Opening; grab: number; before: string; moved: boolean }
 
 const ROLE: [Role, string][] = [['wall', 'Duvar'], ['door', 'Kapı'], ['window', 'Pencere'], ['column', 'Kolon']];
-const COLOR = { wall: '#1b3f9c', door: '#c2560c', window: '#0a93b8', gap: '#7a6a00', column: '#5d6679', sel: '#e3342f' };
+const COLOR = { wall: '#1b3f9c', door: '#c2560c', window: '#0a93b8', gap: '#7a6a00', column: '#5d6679', item: '#7d5ba6', sel: '#e3342f' };
 const HINT: Record<EditTool, string> = { select: '', wall: 'Duvarın başına, sonra sonuna tıklayın', door: 'Kapının ortası için duvara tıklayın', window: 'Pencerenin ortası için duvara tıklayın', column: 'Kolonun ortasına tıklayın' };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, text = '', props: Record<string, unknown> = {}): HTMLElementTagNameMap[K] => { const e = document.createElement(t); if (text) e.textContent = text; Object.assign(e, props); return e; };
@@ -36,17 +37,19 @@ export class Editor {
     if (saved) {
       const names = saved.roles, ids = (r: Role) => names[r].map(n => scene.layers.findIndex(l => l.name === n)).filter(i => i >= 0);
       this.roles = { wall: ids('wall'), door: ids('door'), window: ids('window'), column: ids('column') };
-      this.redetect(false); this.plan = Math.min(saved.plan, this.list.length - 1); this.model = saved.model; this.commit(true);
+      this.redetect(false); this.plan = Math.min(saved.plan, this.list.length - 1); this.model = saved.model; this.model.items ??= this.planItems(); this.commit(true);
     } else { this.roles = guessRoles(scene, k); this.redetect(true); }
   }
   private redetect(pick: boolean) {
     this.full = detect(this.scene, this.k, this.roles, this.model.height || 2.8);
+    this.full.items = furnish(this.scene, this.k, this.full);
     this.list = plans(this.full, this.labels);
     if (pick) { this.plan = this.list.reduce((b, p, i) => (b < 0 || p.length > this.list[b].length ? i : b), -1); this.take(); }
   }
+  private planItems() { const p = this.list[this.plan], all = this.full.items ?? []; return structuredClone(p ? all.filter(i => inPlan(p, i.at)) : all); }
   private take() {
     const p = this.list[this.plan];
-    this.model = structuredClone({ ...this.full, height: this.model.height, walls: p ? this.full.walls.filter(w => corners(w).every(q => inPlan(p, q))) : this.full.walls, columns: p ? this.full.columns.filter(c => c.pts.some(q => inPlan(p, q))) : this.full.columns });
+    this.model = structuredClone({ ...this.full, height: this.model.height, walls: p ? this.full.walls.filter(w => corners(w).every(q => inPlan(p, q))) : this.full.walls, columns: p ? this.full.columns.filter(c => c.pts.some(q => inPlan(p, q))) : this.full.columns, items: this.planItems() });
     this.sel = null; this.commit(true);
   }
   private remember(before = this.state()) { this.undoStack.push(before); if (this.undoStack.length > 100) this.undoStack.shift(); }
@@ -91,7 +94,7 @@ export class Editor {
   /** true: kaydırma yerine düzenleme başladı. */
   down(x: number, y: number, r: number): boolean {
     if (this.tool !== 'select' || !this.sel) return false;
-    const w = this.model.walls[this.sel.i]; if (this.sel.type === 'column' || !w) return false;
+    const w = this.model.walls[this.sel.i]; if (this.sel.type === 'column' || this.sel.type === 'item' || !w) return false;
     const near = (p: Pt) => { const q = this.s(p); return Math.hypot(q[0] - x, q[1] - y) < r; };
     const p = this.m(this.view.toWorld(x, y)), before = this.state();
     if (this.sel.type === 'wall') { const kind = near(w.a) ? 'a' : near(w.b) ? 'b' : null; if (!kind) return false; this.drag = { kind, wall: w, grab: 0, before, moved: false }; return true; }
@@ -133,7 +136,9 @@ export class Editor {
     const p = this.m(this.view.toWorld(x, y)), tol = this.tol(r * 0.6);
     if (this.tool === 'select') {
       const c = this.model.columns.findIndex(q => inside(q.pts, p[0], p[1])), i = this.wallAt(p, tol);
+      const items = this.model.items ?? [], hit = items.map((q, j) => ({ j, s: q.w * q.d, in: inside(outline(q), p[0], p[1]) })).filter(q => q.in).sort((a, b) => a.s - b.s)[0];
       if (c >= 0) this.sel = { type: 'column', i: c };
+      else if (hit && (i < 0 || !within(this.model.walls[i], p))) this.sel = { type: 'item', i: hit.j };
       else if (i < 0) this.sel = null;
       else { const w = this.model.walls[i], q = along(w, p), o = w.openings.find(z => q.s >= z.s && q.s <= z.s + z.w); this.sel = o ? { type: 'opening', i, o } : { type: 'wall', i }; }
       this.inspector(); this.view.draw(); return;
@@ -161,6 +166,7 @@ export class Editor {
   remove() {
     if (!this.sel) return; this.remember();
     if (this.sel.type === 'column') this.model.columns.splice(this.sel.i, 1);
+    else if (this.sel.type === 'item') this.model.items!.splice(this.sel.i, 1);
     else if (this.sel.type === 'wall') this.model.walls.splice(this.sel.i, 1);
     else { const w = this.model.walls[this.sel.i]; w.openings = w.openings.filter(o => o !== this.sel!.o); }
     this.sel = null; this.commit(false);
@@ -170,6 +176,7 @@ export class Editor {
   overlay(c: CanvasRenderingContext2D) {
     const shape = (p: Pt[], fill: string, stroke = '', w = 1.5) => { c.beginPath(); p.forEach((q, i) => { const [x, y] = this.s(q); if (i) c.lineTo(x, y); else c.moveTo(x, y); }); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = w; c.stroke(); } };
     const piece = (w: Wall, s0: number, s1: number, grow = 0): Pt[] => { const l = along(w, w.a).l, u = (s: number): Pt => [w.a[0] + (w.b[0] - w.a[0]) * s / l, w.a[1] + (w.b[1] - w.a[1]) * s / l]; return corners({ ...w, a: u(s0), b: u(s1), t: Math.max(w.t + grow, 4 / this.view.scale * this.k) }); };
+    (this.model.items ?? []).forEach((q, i) => { const on = this.sel?.type === 'item' && this.sel.i === i; shape(outline(q), COLOR.item + (on ? '80' : '38'), on ? COLOR.sel : COLOR.item, on ? 3 : 1.5); });
     this.model.walls.forEach((w, i) => {
       const l = along(w, w.a).l, on = this.sel?.type === 'wall' && this.sel.i === i;
       let s = 0;
@@ -194,7 +201,7 @@ export class Editor {
     const h = $<HTMLInputElement>('height'); h.value = String(Math.round(this.model.height * 100));
     h.onchange = () => { const v = Number(h.value) / 100; if (v >= 2 && v <= 10) { this.remember(); this.model.height = v; this.commit(false); } else h.value = String(Math.round(this.model.height * 100)); };
     const n = (k: Kind) => this.model.walls.reduce((s, w) => s + w.openings.filter(o => o.kind === k).length, 0), R = this.floor.rooms.filter(r => r.area > 0.8);
-    $('stats').textContent = `${this.model.walls.length} duvar, ${n('door')} kapı, ${n('window')} pencere` + (this.model.columns.length ? `, ${this.model.columns.length} kolon` : '') + (R.length ? `. ${R.length} kapalı oda, ${R.reduce((s, r) => s + r.area, 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m².` : '.');
+    $('stats').textContent = `${this.model.walls.length} duvar, ${n('door')} kapı, ${n('window')} pencere` + (this.model.columns.length ? `, ${this.model.columns.length} kolon` : '') + (this.model.items?.length ? `, ${this.model.items.length} eşya` : '') + (R.length ? `. ${R.length} kapalı oda, ${R.reduce((s, r) => s + r.area, 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m².` : '.');
     const warn = !this.model.walls.length ? 'Duvar bulunamadı. Aşağıdan duvarların çizildiği katmanı seçin ya da duvarları elle çizin.' : !R.length ? 'Kapalı oda yok: duvarlarda açık kalan yerler olabilir.' : this.model.single ? 'Duvarlar tek çizgi çizilmiş. Kalınlık 10 cm varsayıldı.' : '';
     $('warn').textContent = warn; $('warn').hidden = !warn;
     $<HTMLButtonElement>('undo').disabled = !this.undoStack.length;
@@ -223,6 +230,13 @@ export class Editor {
     };
     const act = (name: string, f: () => void, cls = '') => { const b = el('button', name, { className: cls }); b.onclick = f; box.append(b); };
     if (s.type === 'column') box.append(el('h3', 'Kolon'));
+    else if (s.type === 'item') {
+      const q = this.model.items![s.i]; box.append(el('h3', FURN[q.kind].name));
+      const t = el('select', '', { ariaLabel: 'Tür' }); t.append(...Object.entries(FURN).map(([v, f]) => new Option(f.name, v))); t.value = q.kind;
+      t.onchange = () => { this.remember(); q.kind = t.value as typeof q.kind; q.h = FURN[q.kind].h; this.commit(false); }; box.append(t);
+      num('Yükseklik', () => q.h, v => { q.h = v; }, 0.05, 5);
+      act('Çeyrek tur döndür', () => { this.remember(); q.a += Math.PI / 2; [q.w, q.d] = [q.d, q.w]; if (q.marks) q.marks = []; this.commit(false); });
+    }
     else {
       const w = this.model.walls[s.i], l = along(w, w.a).l;
       if (s.type === 'wall') {

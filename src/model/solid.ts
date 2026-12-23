@@ -1,10 +1,14 @@
 import { inside, type Pt } from '../scene/geom.ts';
 import type { Model } from './detect.ts';
+import { outline, type Item } from './furniture.ts';
 
 /** Duvarın dolu bir parçası: a'dan d yönünde s0-s1, yarı kalınlık t, h0-h1 kotları arası. Ölçüler metre. */
 export interface Block { a: Pt; d: Pt; s0: number; s1: number; t: number; h0: number; h1: number }
 export interface Post { pts: Pt[]; h1: number }
 export interface Solids { blocks: Block[]; posts: Post[] }
+
+/** Duş teknesi gibi alçak şeylerin üstünden yürünür; tezgâhın içindeki evye ayrıca engel değildir. */
+const solidItem = (i: Item) => !i.on && i.kind !== 'plant';
 
 export const BODY = { radius: 0.24, height: 1.75, step: 0.2 };
 
@@ -23,7 +27,7 @@ export function solids(m: Model): Solids {
     }
     add(from, l, 0, H);
   }
-  return { blocks, posts: m.columns.map(c => ({ pts: c.pts, h1: c.h ?? m.height })) };
+  return { blocks, posts: [...m.columns.map(c => ({ pts: c.pts, h1: c.h ?? m.height })), ...(m.items ?? []).filter(solidItem).map(i => ({ pts: outline(i), h1: Math.min(i.h, m.height) }))] };
 }
 
 /** z kotunda duran daireyi engellerin dışına iter. */
@@ -61,6 +65,13 @@ export function resolve(s: Solids, p: Pt, z: number, r = BODY.radius): Pt {
   return [x, y];
 }
 
+/** Ayağın basacağı kot: zemin ya da z'den en çok bir adım yüksekteki eşyanın üstü. */
+export function ground(s: Solids, [x, y]: Pt, z: number): number {
+  let top = 0;
+  for (const p of s.posts) if (p.h1 > top && p.h1 <= z + BODY.step && inside(p.pts, x, y)) top = p.h1;
+  return top;
+}
+
 /** Küçük adımlarla ilerler, hızlı koşarken ince duvarı atlamaz. Duvara eğik gelince boyunca kayar. */
 export function walk(s: Solids, p: Pt, dx: number, dy: number, z: number): Pt {
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.04));
@@ -88,10 +99,10 @@ export function ray(s: Solids, from: [number, number, number], dir: [number, num
 }
 
 /** Bulunulan yerdeki en dar geçiş: karşılıklı iki yöndeki engellerin arası. */
-export function clearance(s: Solids, [x, y]: Pt, max = 6): number {
+export function clearance(s: Solids, [x, y]: Pt, z = 0.3, max = 6): number {
   let best = Infinity;
   for (let i = 0; i < 18; i++) {
-    const a = i * Math.PI / 18, c = Math.cos(a), n = Math.sin(a), p = ray(s, [x, y, 1], [c, n, 0], max), q = ray(s, [x, y, 1], [-c, -n, 0], max);
+    const a = i * Math.PI / 18, c = Math.cos(a), n = Math.sin(a), p = ray(s, [x, y, z], [c, n, 0], max), q = ray(s, [x, y, z], [-c, -n, 0], max);
     if (p < max && q < max) best = Math.min(best, p + q);
   }
   return best;

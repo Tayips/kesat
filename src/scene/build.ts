@@ -15,10 +15,15 @@ export interface Scene {
   lines: ArrayBuffer; tris: ArrayBuffer; texts: SceneText[];
   snaps: Float32Array; snapInfo: Uint16Array;
   /** 3B algılamanın girdisi: düz parçalar (ax ay bx by katman), yaylar ve kapalı şekiller. */
-  segs: Float64Array; arcs: ArcItem[]; shapes: Shape[];
+  segs: Float64Array; arcs: ArcItem[]; shapes: Shape[]; blocks: BlockRef[];
   skipped: Record<string, number>; truncated: boolean;
 }
 export interface ArcItem { layer: number; c: Pt; p0: Pt; p1: Pt; sweep: number }
+/**
+ * Yerleştirilmiş bir blok. m: blok koordinatından çizime; box: içeriğinin blok koordinatındaki sınırı.
+ * shapes ve segs: içeriğinin o dizilerdeki aralığı. end: iç içe bloklarını da kapsayan son sıra numarası.
+ */
+export interface BlockRef { name: string; tags: string[]; layer: number; m: Mat; box: [number, number, number, number]; shapes: [number, number]; segs: [number, number]; end: number }
 export interface Shape { layer: number; pts: Pt[] }
 export const SNAP = { end: 0, mid: 1, center: 2 } as const;
 
@@ -41,7 +46,7 @@ export function buildScene(d: Drawing): Scene {
     }
     return i;
   };
-  const G = new Buf(), arcs: ArcItem[] = [], shapes: Shape[] = [];
+  const G = new Buf(), arcs: ArcItem[] = [], shapes: Shape[] = [], blocks: BlockRef[] = [];
   const L = new Buf(), T = new Buf(), S = new Buf(), runs: Run[] = [], texts: SceneText[] = [], skipped: Record<string, number> = {};
   let truncated = false;
   const run = (tri: boolean, n: number) => { const r = runs[runs.length - 1]; if (r && r.tri === tri) r.count += n; else runs.push({ tri, start: (tri ? T : L).n / (tri ? 7 : 9), count: n }); };
@@ -161,7 +166,15 @@ export function buildScene(d: Drawing): Scene {
     if (!b) { skipped[e.type] = (skipped[e.type] ?? 0) + 1; return; }
     if (c.depth > 24) return;
     const sub: Ctx = { m: mul(m, [1, 0, 0, 1, -b.x, -b.y]), layer: p.layer, rgb: p.rgb, flag: p.flag, ltype: e.str(6, defs[p.layer].ltype).toUpperCase(), weight: p.weight, depth: c.depth + 1 };
+    const own = e.type === 'INSERT' && blocks.length < 20000, at = blocks.length, l0 = L.n, s0 = shapes.length, g0 = G.n;
+    const ref: BlockRef = { name: b.name, tags: e.children.map(a => plain(a.str(1))).filter(Boolean), layer: p.layer, m: sub.m, box: [Infinity, Infinity, -Infinity, -Infinity], shapes: [s0, s0], segs: [g0, g0], end: at };
+    if (own) blocks.push(ref);
     for (const x of b.entities) draw(x, sub);
+    if (!own) return;
+    ref.shapes[1] = shapes.length; ref.segs[1] = G.n; ref.end = blocks.length;
+    const [q0, q1, q2, q3, q4, q5] = sub.m, det = q0 * q3 - q1 * q2, B = ref.box; if (!det) return;
+    const grow = (x: number, y: number) => { x -= q4; y -= q5; const u = (q3 * x - q2 * y) / det, v = (q0 * y - q1 * x) / det; if (u < B[0]) B[0] = u; if (v < B[1]) B[1] = v; if (u > B[2]) B[2] = u; if (v > B[3]) B[3] = v; };
+    for (let i = l0; i < L.n; i += 9) { grow(L.a[i], L.a[i + 1]); grow(L.a[i + 2], L.a[i + 3]); }
   };
 
   function draw(e: Entity, c: Ctx): void {
@@ -320,5 +333,6 @@ export function buildScene(d: Drawing): Scene {
   for (const a of arcs) { a.c = local(a.c); a.p0 = local(a.p0); a.p1 = local(a.p1); }
   for (const a of shapes) a.pts = a.pts.map(local);
   for (const t of texts) { t.m[4] -= ox; t.m[5] -= oy; }
-  return { origin: [ox, oy], bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy], units: d.units, version: d.version, paper, layers, runs, lines, tris, texts, snaps, snapInfo, segs, arcs, shapes, skipped, truncated };
+  for (const b of blocks) b.m = [b.m[0], b.m[1], b.m[2], b.m[3], b.m[4] - ox, b.m[5] - oy];
+  return { origin: [ox, oy], bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy], units: d.units, version: d.version, paper, layers, runs, lines, tris, texts, snaps, snapInfo, segs, arcs, shapes, blocks, skipped, truncated };
 }

@@ -2,6 +2,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Model, Wall } from '../model/detect.ts';
 import type { Floor } from '../model/rooms.ts';
+import { furnishMesh, FMATS, type FMat } from './furnish.ts';
 import type { Pt } from '../scene/geom.ts';
 
 /** Üçgenleri malzemesine göre toplayan basit ağ kurucu. Çizimin x,y'si modelde x,-z olur; y yukarıdır. */
@@ -11,7 +12,7 @@ class Mesh3 {
   quad(a: number[], b: number[], c: number[], d: number[]) { this.tri(a, b, c); this.tri(a, c, d); }
   geometry(): T.BufferGeometry { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3)); g.computeVertexNormals(); return g; }
 }
-type Mat = 'wall' | 'cut' | 'floor' | 'wet' | 'glass' | 'frame' | 'door' | 'column';
+type Mat = 'wall' | 'cut' | 'floor' | 'wet' | 'glass' | 'frame' | 'door' | 'column' | FMat;
 const v3 = ([x, y]: Pt, h: number) => [x, h, -y];
 
 /** Kapı kanadı: menteşe noktası, kapalı ve açık yönü (plan açısı, radyan), eni ve boyu. */
@@ -20,7 +21,7 @@ export interface Leaf { at: Pt; shut: number; open: number; w: number; h: number
 export function modelMeshes(m: Model, floor: Floor): { mesh: Record<Mat, Mesh3>; leaves: Leaf[] } {
   const leaves: Leaf[] = [];
   const out = {} as Record<Mat, Mesh3>;
-  for (const k of ['wall', 'cut', 'floor', 'wet', 'glass', 'frame', 'door', 'column'] as Mat[]) out[k] = new Mesh3();
+  for (const k of ['wall', 'cut', 'floor', 'wet', 'glass', 'frame', 'door', 'column', ...Object.keys(FMATS)] as Mat[]) out[k] = new Mesh3();
   /** Taban çokgeninin (saat yönünün tersine) h0-h1 arası prizması. */
   const prism = (p: Pt[], h0: number, h1: number, side: Mat, top: Mat) => {
     if (h1 - h0 < 0.005) return;
@@ -77,6 +78,7 @@ export function modelMeshes(m: Model, floor: Floor): { mesh: Record<Mat, Mesh3>;
     }
   }
   for (const c of m.columns) prism(T.ShapeUtils.isClockWise(c.pts.map(q => new T.Vector2(q[0], q[1]))) ? [...c.pts].reverse() : c.pts, 0, (c.h ?? m.height) + 0.01, 'column', 'cut');
+  for (const i of m.items ?? []) furnishMesh(i, prism);
   for (const [x0, y0, x1, y1, r] of floor.rects) out[r >= 0 && /BANYO|WC|DUŞ|TUVALET|ISLAK|ÇAMAŞIR|BATH|TOILET|WET/i.test(floor.rooms[r].name.toLocaleUpperCase('tr')) ? 'wet' : 'floor'].quad([x0, 0, -y0], [x1, 0, -y0], [x1, 0, -y1], [x0, 0, -y1]);
   return { mesh: out, leaves };
 }
@@ -95,7 +97,7 @@ export class View3 {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
     host.prepend(this.r.domElement);
     const mat = (color: number, o: Partial<T.MeshStandardMaterialParameters> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.9, ...o });
-    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), wet: mat(0xb9cdd6, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1) };
+    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), wet: mat(0xb9cdd6, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), ...Object.fromEntries(Object.entries(FMATS).map(([k, [c, r]]) => [k, mat(c, { roughness: r })])) as Record<FMat, T.MeshStandardMaterial> };
     this.scene.add(this.sky, this.sun, this.sun.target, this.fill, this.group); this.fill.position.set(0.8, 0.5, 0.35);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.03;
     this.ground = new T.Mesh(new T.CircleGeometry(1, 64), mat(0xffffff)); this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -0.03; this.ground.receiveShadow = true; this.scene.add(this.ground);

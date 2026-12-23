@@ -1,8 +1,9 @@
 import * as T from 'three';
 import { corners, type Model } from '../model/detect.ts';
 import type { Floor } from '../model/rooms.ts';
-import { BODY, clearance, ray, resolve, solids, walk, type Solids } from '../model/solid.ts';
-import type { Pt } from '../scene/geom.ts';
+import { BODY, clearance, ray, ground, resolve, solids, walk, type Solids } from '../model/solid.ts';
+import { outline } from '../model/furniture.ts';
+import { inside, type Pt } from '../scene/geom.ts';
 import type { View3 } from './three.ts';
 
 const WALK = 1.9, RUN = 4.6, JUMP = 3.6, G = 10;
@@ -83,7 +84,7 @@ export class Walker {
   }
   get on() { return this.raf !== 0; }
   toggleView() { this.first = !this.first; }
-  private jump() { if (this.z <= 0) this.vz = JUMP; }
+  private jump() { if (this.z <= ground(this.solid, this.pos, this.z) + 1e-3 && this.vz <= 0) this.vz = JUMP; }
   /** Bir noktaya ışınlar; duvarın içine denk gelirse yanına koyar. */
   go(p: Pt) { this.pos = resolve(this.solid, p, 0); this.z = this.vz = 0; }
   reset() { this.pos = [...this.home.p]; this.yaw = this.face = this.home.yaw; this.pitch = -0.2; this.z = this.vz = 0; this.near = this.dist; }
@@ -98,11 +99,15 @@ export class Walker {
   }
   stop() { if (!this.raf) return; cancelAnimationFrame(this.raf); this.raf = 0; this.keys.clear(); this.stick = [0, 0]; this.v.scene.remove(this.av.root); this.v.indoor(false); if (document.pointerLockElement) document.exitPointerLock(); }
 
-  /** En büyük odanın en geniş yerinde, en uzun görüşe dönük başlar. */
+  /** En büyük odanın eşyasız en geniş yerinde, en uzun görüşe dönük başlar. */
   private spawn(): { p: Pt; yaw: number } {
     const R = this.floor.rooms, big = R.reduce((b, r, i) => (b < 0 || r.area > R[b].area ? i : b), -1);
     let p: Pt = [0, 0], best = -1;
-    for (const [x0, y0, x1, y1, r] of this.floor.rects) { const s = Math.min(x1 - x0, y1 - y0); if ((big < 0 || r === big) && s > best) { best = s; p = [(x0 + x1) / 2, (y0 + y1) / 2]; } }
+    for (const [x0, y0, x1, y1, r] of this.floor.rects) if (big < 0 || r === big) for (let x = x0 + Math.min(0.25, (x1 - x0) / 2); x < x1; x += 0.5) for (let y = y0 + Math.min(0.25, (y1 - y0) / 2); y < y1; y += 0.5) {
+      if (this.solid.posts.some(q => inside(q.pts, x, y))) continue;
+      let s = 4; for (let i = 0; i < 12 && s > best; i++) s = Math.min(s, ray(this.solid, [x, y, 0.3], [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6), 0], s));
+      if (s > best) { best = s; p = [x, y]; }
+    }
     if (big < 0 && this.model.walls.length) { const c = this.model.walls.flatMap(corners); p = [Math.min(...c.map(q => q[0])) - 2, Math.min(...c.map(q => q[1])) - 2]; }
     p = resolve(this.solid, p, 0);
     let yaw = 0, far = -1;
@@ -128,9 +133,10 @@ export class Walker {
       this.pos = [Math.max(-this.range, Math.min(this.range, this.pos[0])), Math.max(-this.range, Math.min(this.range, this.pos[1]))];
       real = dt ? Math.hypot(this.pos[0] - old[0], this.pos[1] - old[1]) / dt : 0;
     }
-    if (this.z > 0 || this.vz > 0) { this.vz -= G * dt; this.z += this.vz * dt; const top = this.room() >= -1 ? this.model.height - BODY.height - 0.11 : Infinity; if (this.z > top) { this.z = Math.max(0, top); this.vz = Math.min(0, this.vz); } if (this.z <= 0) { this.z = this.vz = 0; } }
+    const floor = ground(this.solid, this.pos, this.z);
+    if (this.z > floor || this.vz > 0) { this.vz -= G * dt; this.z += this.vz * dt; const top = this.room() >= -1 ? this.model.height - BODY.height - 0.11 : Infinity; if (this.z > top) { this.z = Math.max(0, top); this.vz = Math.min(0, this.vz); } if (this.z <= floor) { this.z = floor; this.vz = 0; } } else this.z = floor;
     const [x, y] = this.pos;
-    this.av.root.position.set(x, this.z, -y); this.av.root.rotation.y = this.face; this.av.pose(Math.min(real, this.speed), this.z, dt);
+    this.av.root.position.set(x, this.z, -y); this.av.root.rotation.y = this.face; this.av.pose(Math.min(real, this.speed), this.z - floor, dt);
     this.v.swing(l => { const m = [l.at[0] + Math.cos(l.shut) * l.w / 2, l.at[1] + Math.sin(l.shut) * l.w / 2]; return Math.hypot(m[0] - x, m[1] - y) < 1.5 ? 1 : 0; }, dt * 2.6);
     this.camera(dt); this.v.render();
     this.tick += dt; if (this.tick > 0.1) { this.tick = 0; this.info(); }
@@ -150,7 +156,7 @@ export class Walker {
     cam.position.set(px + back[0] * this.near, eye + back[2] * this.near, -(py + back[1] * this.near)); cam.lookAt(px + look[0] * 4, eye + look[2] * 4, -(py + look[1] * 4));
   }
   private info() {
-    const id = this.room(), r = id >= 0 ? this.floor.rooms[id] : null, g = clearance(this.solid, this.pos);
+    const id = this.room(), r = id >= 0 ? this.floor.rooms[id] : null, g = clearance(this.solid, this.pos, this.z + 0.3);
     this.hud.room.textContent = r ? `${r.name || 'Oda'}, ${nf(r.area, 1)} m²` : id === -1 ? 'Kapı aralığı' : 'Dışarısı';
     this.hud.gap.textContent = g < 2 ? `Geçiş genişliği ${nf(g)} m` : ''; this.hud.gap.classList.toggle('bad', g < NARROW - 0.005);
   }
@@ -162,6 +168,7 @@ export class Walker {
     const m = this.map = { x: (x0 + x1) / 2 - c.width / 2 / k, y: (y0 + y1) / 2 + c.height / 2 / k, k, bg }, g = bg.getContext('2d')!;
     const poly = (q: Pt[], f: string) => { g.fillStyle = f; g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo((x - m.x) * k, (m.y - y) * k) : g.moveTo((x - m.x) * k, (m.y - y) * k))); g.fill(); };
     g.fillStyle = '#ffffff'; for (const [a, b, d, e] of this.floor.rects) g.fillRect((a - m.x) * k, (m.y - e) * k, (d - a) * k + 0.6, (e - b) * k + 0.6);
+    for (const i of this.model.items ?? []) if (!i.on) poly(outline(i), '#cfd6e4');
     for (const w of this.model.walls) { poly(corners({ ...w, t: Math.max(w.t, 2 / k) }), '#1b3f9c'); const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]); for (const o of w.openings) { const u = (s: number): Pt => [w.a[0] + (w.b[0] - w.a[0]) * s / l, w.a[1] + (w.b[1] - w.a[1]) * s / l]; poly(corners({ ...w, a: u(o.s), b: u(o.s + o.w), t: Math.max(w.t, 2 / k) + 0.02 }), o.kind === 'window' ? '#7fd0e8' : '#ffffff'); } }
     for (const q of this.model.columns) poly(q.pts, '#5d6679');
   }
