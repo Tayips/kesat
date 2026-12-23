@@ -1,18 +1,16 @@
 {
   "name": "kesat",
   "version": "0.1.0",
-  "description": "",
+  "description": "DWG/DXF planlarını tarayıcıda açan, 3B modele çeviren ve içinde gezdiren ücretsiz uygulama",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
     "build": "tsc -p . && vite build"
   },
-  "keywords": [],
-  "author": "",
+  "repository": "github:Tayips/kesat",
   "license": "GPL-3.0-or-later",
   "dependencies": {
     "@mlightcad/libredwg-web": "^0.9.17",
-    "dxf-parser": "^1.1.2",
     "earcut": "^3.3.0",
     "three": "^0.188.0"
   },
@@ -25,5 +23,5 @@
     "vitest": "^5.1.2"
   },
   "type": "module",
-  "private": "true"
+  "private": true
 }

@@ -1,6 +1,14 @@
 # KESAT
 
-Tarayıcıda çalışan ücretsiz DWG/DXF görüntüleyici. Dosyalar bilgisayardan çıkmaz, tamamı tarayıcıda işlenir.
+Ücretsiz ve reklamsız web uygulaması: **https://tayips.github.io/kesat/**
+
+- DWG ve DXF planlarını açar, katmanları yönetir, mesafe ve alan ölçer.
+- 2B planı 3B modele çevirir: duvar, kapı, pencere ve mobilyaları kendisi bulur, elle düzeltmeye izin verir.
+- Planın içinde üçüncü şahıs karakterle gezdirir. Bilgisayarda klavye ve fareyle, telefonda dokunarak kullanılır.
+
+Çizimleriniz bilgisayarınızdan çıkmaz, tamamı tarayıcıda işlenir.
+
+## Geliştirme
 
 ```bash
 npm install
@@ -15,3 +23,7 @@ npm run build   # dist/ klasörüne yayın sürümü
 - `src/model/furniture.ts` bloklardan mobilya tanıma; `src/view/furnish.ts` 3B mobilya modelleri.
 - `src/model/solid.ts` çarpışma; `src/view/walk.ts` avatar, kamera ve kumanda.
 - Henüz gösterilmeyenler: pafta (layout) sekmeleri, REGION, 3DSOLID, MLINE, TOLERANCE, dış referanslar (XREF), resimler.
+
+## Lisans
+
+GPL-3.0 veya sonrası, bkz. [LICENSE](LICENSE). Kullanılan başlıca projeler: [LibreDWG](https://www.gnu.org/software/libredwg/) (GPL-3.0), [Three.js](https://threejs.org) (MIT), [earcut](https://github.com/mapbox/earcut) (ISC).
