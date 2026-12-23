@@ -1,0 +1,237 @@
+import type { Scene } from './scene/build.ts';
+import type { Pt } from './scene/geom.ts';
+import { fmtArea, fmtLength, guessUnit, pathLength, polyArea, SnapIndex, UNITS } from './view/measure.ts';
+import { View, type Rgb } from './view/view.ts';
+import type { Reply } from './process.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const SAMPLES: [string, string][] = [['ornek_3plus1_mimari', '3+1 daire, mimari'], ['formdan_mimari_daire', 'Daire, ölçülü plan'], ['formdan_mimari_villa', 'Villa, ölçülü plan'], ['ornek_2plus1_daire', '2+1 daire, elektrik'], ['ornek_3plus1_elektrik', '3+1 daire, elektrik'], ['ornek_mustakil_ev', 'Müstakil ev, elektrik']];
+const ERRORS: Record<string, string> = {
+  NOT_DXF: 'Bu dosya DWG veya DXF olarak okunamadı. Dosya bozuk ya da başka türde olabilir.',
+  BINARY_DXF: 'Bu dosya ikili (binary) DXF. CAD programınızda ASCII DXF ya da DWG olarak kaydedip yeniden açın.',
+  DWG_READ: 'DWG dosyası çözülemedi. CAD programınızda DXF olarak kaydedip onu açmayı deneyin.',
+  DWG_ENGINE: 'DWG motoru bu tarayıcıda başlatılamadı. Dosyayı DXF olarak kaydedip açabilirsiniz.',
+  EMPTY: 'Dosya açıldı ama içinde gösterilecek çizim bulunamadı.',
+  FETCH: 'Örnek plan yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.',
+};
+const BGS: Rgb[] = [[255, 255, 255], [20, 22, 26], [18, 48, 128]];
+
+const top = $<HTMLCanvasElement>('top'), hint = $('hint');
+type Tool = 'pan' | 'dist' | 'area';
+interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
+let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
+let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
+
+const store = (k: string, v?: string) => { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } };
+const fail = (code: string) => { $('busy').hidden = true; $('error').hidden = false; $('error').querySelector('p')!.textContent = ERRORS[code] ?? 'Dosya açılırken bir hata oluştu: ' + code; };
+const busy = (s: string) => { $('error').hidden = true; $('busy').hidden = !s; $('busy').querySelector('span')!.textContent = s; };
+
+let worker: Worker | null = null, job = 0;
+/** Dosyayı arka planda işler. Tarayıcı işçi (worker) başlatmaya izin vermezse aynı işi sayfada yapar. */
+function open(name: string, data: ArrayBuffer) {
+  worker?.terminate(); worker = null;
+  const id = ++job;
+  let alive = false;
+  busy('Dosya okunuyor');
+  const got = (r: Reply) => {
+    if (id !== job) return;
+    alive = true;
+    if ('step' in r) return busy(r.step);
+    worker?.terminate(); worker = null;
+    if ('error' in r) return fail(r.error);
+    if (!r.scene.lines.byteLength && !r.scene.tris.byteLength && !r.scene.texts.length) return fail('EMPTY');
+    busy(''); show(name, r.scene);
+  };
+  const here = () => { worker = null; void import('./process.ts').then(m => m.load(data, got)).catch(e => fail(String(e))); };
+  try {
+    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onerror = e => { if (id !== job) return; if (alive) fail(e.message || 'bilinmeyen hata'); else here(); };
+    worker.onmessage = (e: MessageEvent<Reply>) => got(e.data);
+    worker.postMessage({ data });
+  } catch { here(); }
+}
+
+function show(name: string, s: Scene) {
+  scene = s; done = []; current = null; cursor = null;
+  const [a, b, c, d] = s.bounds, span = Math.max(c - a, d - b);
+  snaps = new SnapIndex(s.snaps, s.snapInfo, span);
+  const known = !!UNITS[s.units];
+  unit = known ? s.units : guessUnit(span);
+  $<HTMLSelectElement>('unit').value = String(unit);
+  $('name').textContent = $('name').title = name;
+  const skipped = Object.entries(s.skipped).map(([k, n]) => `${n} ${k}`).join(', ');
+  $('note').textContent = $('note').title = [!known && 'Birim dosyada yazmıyor, tahmin edildi.', s.paper && 'Model alanı boş, pafta gösteriliyor.', s.truncated && 'Çizim çok büyük, bir bölümü gösteriliyor.', skipped && `Gösterilemeyen öğeler: ${skipped}`].filter(Boolean).join(' ');
+  view.load(s); list(); setTool('pan');
+}
+
+// Katmanlar
+function list() {
+  const ul = $('list'), q = $<HTMLInputElement>('find').value.trim().toLocaleUpperCase('tr'), s = scene;
+  if (!s) return;
+  const rows = s.layers.map((l, i) => ({ l, i })).filter(({ l }) => l.name.toLocaleUpperCase('tr').includes(q)).sort((x, y) => Number(y.l.count > 0) - Number(x.l.count > 0) || x.l.name.localeCompare(y.l.name, 'tr'));
+  ul.replaceChildren(...rows.map(({ l, i }) => {
+    const li = document.createElement('li'), label = document.createElement('label'), box = document.createElement('input'), sw = document.createElement('i'), nm = document.createElement('b'), n = document.createElement('small'), only = document.createElement('button');
+    box.type = 'checkbox'; box.checked = !!view.vis[i];
+    li.classList.toggle('off', !box.checked);
+    sw.style.background = l.fg ? 'linear-gradient(135deg,#fff 50%,#111 50%)' : '#' + l.rgb.toString(16).padStart(6, '0');
+    nm.textContent = nm.title = l.name; n.textContent = l.count ? String(l.count) : 'boş';
+    box.onchange = () => { view.vis[i] = box.checked ? 255 : 0; li.classList.toggle('off', !box.checked); changed(); };
+    only.textContent = 'Yalnız'; only.title = 'Yalnız bu katmanı göster';
+    only.onclick = () => { view.vis.fill(0); view.vis[i] = 255; changed(); list(); };
+    label.append(box, sw, nm, n); li.append(label, only);
+    return li;
+  }));
+  changed();
+}
+function changed() { $('count').textContent = `${view.vis.reduce((n, v) => n + (v ? 1 : 0), 0)}/${view.vis.length}`; view.layersChanged(); }
+const all = (v: number) => { view.vis.fill(v); list(); };
+
+// Ölçüm
+function setTool(t: Tool) {
+  tool = t; current = null; cursor = null;
+  document.querySelectorAll<HTMLElement>('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
+  top.classList.toggle('cross', t !== 'pan'); tell(); view.draw();
+}
+function tell() {
+  $<HTMLButtonElement>('clear').disabled = !done.length && !current;
+  hint.textContent = tool === 'pan' ? '' : !current ? (tool === 'dist' ? 'Ölçmek için ilk noktaya tıklayın' : 'Alanın ilk köşesine tıklayın')
+    : tool === 'dist' ? 'Sonraki noktaya tıklayın, bitirmek için son noktaya yeniden tıklayın' : current.pts.length < 3 ? 'Köşelere sırayla tıklayın' : 'Kapatmak için ilk köşeye tıklayın';
+}
+function finish() {
+  if (current && current.pts.length >= (current.tool === 'area' ? 3 : 2)) done.push(current);
+  current = null; tell(); view.draw();
+}
+function pick(x: number, y: number, r: number, ortho: boolean) {
+  const [wx, wy] = view.toWorld(x, y), hit = snaps?.find(wx, wy, r / view.scale, l => !!view.vis[l]);
+  let at: Pt = hit?.at ?? [wx, wy];
+  const last = current?.pts.at(-1);
+  if (ortho && last) at = Math.abs(at[0] - last[0]) > Math.abs(at[1] - last[1]) ? [at[0], last[1]] : [last[0], at[1]];
+  return { at, type: hit ? hit.type : -1 };
+}
+function addPoint(x: number, y: number, r: number, ortho: boolean) {
+  if (tool === 'pan') return;
+  const p = pick(x, y, r, ortho);
+  if (!current) current = { tool, pts: [p.at] };
+  else {
+    const near = (q: Pt) => { const [a, b] = view.toScreen(q), [c, d] = view.toScreen(p.at); return Math.hypot(a - c, b - d) < r * 0.6; };
+    if (tool === 'area' && current.pts.length > 2 && near(current.pts[0])) return finish();
+    if (near(current.pts.at(-1)!)) { if (tool === 'dist' || current.pts.length > 2) finish(); return; }
+    current.pts.push(p.at);
+  }
+  cursor = p; tell(); view.draw();
+}
+
+function overlay(c: CanvasRenderingContext2D) {
+  const red = '#e3342f';
+  const tag = (s: string, [x, y]: Pt) => {
+    c.font = '600 15px Barlow, Arial, sans-serif'; const w = c.measureText(s).width + 14;
+    c.fillStyle = red; c.beginPath(); c.roundRect(x - w / 2, y - 13, w, 26, 5); c.fill();
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y + 1);
+  };
+  const one = (m: Measure, live: Pt | null) => {
+    const w = live ? [...m.pts, live] : m.pts, p = w.map(q => view.toScreen(q));
+    c.beginPath(); p.forEach((q, i) => (i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])));
+    c.strokeStyle = red; c.lineWidth = 2; c.lineJoin = 'round';
+    if (m.tool === 'area' && p.length > 2) { c.closePath(); c.fillStyle = '#e3342f2e'; c.fill(); }
+    c.stroke();
+    c.fillStyle = red; for (const q of p) { c.beginPath(); c.arc(q[0], q[1], 3.5, 0, 7); c.fill(); }
+    if (m.tool === 'dist') {
+      if (w.length > 2) for (let i = 1; i < p.length; i++) if (Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]) > 90) tag(fmtLength(pathLength([w[i - 1], w[i]]), unit), [(p[i][0] + p[i - 1][0]) / 2, (p[i][1] + p[i - 1][1]) / 2]);
+      if (w.length === 2) tag(fmtLength(pathLength(w), unit), [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2 - 20]);
+      else if (w.length > 2) tag('Toplam ' + fmtLength(pathLength(w), unit), [p.at(-1)![0], p.at(-1)![1] - 24]);
+    } else if (w.length > 2) {
+      const x = p.reduce((s, q) => s + q[0], 0) / p.length, y = p.reduce((s, q) => s + q[1], 0) / p.length;
+      tag(fmtArea(polyArea(w), unit), [x, y]);
+      if (!live) tag('Çevre ' + fmtLength(pathLength([...w, w[0]]), unit), [x, y + 30]);
+    }
+  };
+  for (const m of done) one(m, null);
+  if (current) one(current, cursor?.at ?? null);
+  if (tool !== 'pan' && cursor && cursor.type >= 0) {
+    const [x, y] = view.toScreen(cursor.at); c.strokeStyle = '#ff9d00'; c.lineWidth = 2.5; c.beginPath();
+    if (cursor.type === 0) c.rect(x - 7, y - 7, 14, 14);
+    else if (cursor.type === 1) { c.moveTo(x, y - 8); c.lineTo(x + 8, y + 6); c.lineTo(x - 8, y + 6); c.closePath(); }
+    else c.arc(x, y, 7, 0, 7);
+    c.stroke();
+  }
+}
+
+// Fare ve dokunma: bir parmak/tuş kaydırır, iki parmak yakınlaştırır, kaydırmadan bırakılan dokunuş nokta koyar.
+const ptrs = new Map<number, Pt>();
+let moved = 0;
+const local = (e: MouseEvent): Pt => { const r = top.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+top.onpointerdown = e => { top.setPointerCapture(e.pointerId); if (!ptrs.size) moved = 0; ptrs.set(e.pointerId, local(e)); if (ptrs.size > 1) moved = 99; };
+top.onpointermove = e => {
+  if (!scene) return;
+  const p = local(e), prev = ptrs.get(e.pointerId);
+  if (prev) {
+    if (ptrs.size === 1) {
+      moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+      if (moved > 4) { top.classList.add('drag'); view.pan(p[0] - prev[0], p[1] - prev[1]); }
+    } else {
+      const o = [...ptrs].find(([id]) => id !== e.pointerId)![1], k = Math.hypot(p[0] - o[0], p[1] - o[1]) / (Math.hypot(prev[0] - o[0], prev[1] - o[1]) || 1);
+      view.pan((p[0] - prev[0]) / 2, (p[1] - prev[1]) / 2); view.zoom((p[0] + o[0]) / 2, (p[1] + o[1]) / 2, k);
+    }
+    ptrs.set(e.pointerId, p);
+  }
+  const w = view.toWorld(p[0], p[1]), f = (v: number) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $('pos').textContent = `X ${f(w[0] + scene.origin[0])}  Y ${f(w[1] + scene.origin[1])}`;
+  if (tool !== 'pan') { cursor = pick(p[0], p[1], 14, e.shiftKey); view.draw(); }
+};
+const up = (e: PointerEvent) => {
+  const had = ptrs.delete(e.pointerId);
+  top.classList.remove('drag');
+  if (had && e.type === 'pointerup' && e.button === 0 && !ptrs.size && moved <= 4) { const p = local(e); addPoint(p[0], p[1], e.pointerType === 'touch' ? 24 : 14, e.shiftKey); }
+};
+top.onpointerup = up; top.onpointercancel = up;
+top.addEventListener('wheel', e => { e.preventDefault(); const p = local(e), d = e.deltaY * (e.deltaMode ? 20 : 1); view.zoom(p[0], p[1], Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.01 : 0.0018))); }, { passive: false });
+
+const openFile = async (f: File | undefined) => { if (f) open(f.name, await f.arrayBuffer()); };
+const file = $<HTMLInputElement>('file'), sample = $<HTMLSelectElement>('sample');
+async function openSample(id: string) {
+  busy('Örnek plan yükleniyor');
+  try {
+    const r = await fetch(new URL(`ornekler/${id}.dxf.txt`, document.baseURI));
+    if (!r.ok) throw 0;
+    open(SAMPLES.find(s => s[0] === id)![1], await r.arrayBuffer());
+  } catch { fail('FETCH'); }
+}
+$('open').onclick = () => file.click();
+file.onchange = () => { sample.value = ''; void openFile(file.files?.[0]); file.value = ''; };
+sample.append(...SAMPLES.map(([v, t]) => new Option(t, v)));
+sample.onchange = () => { if (sample.value) void openSample(sample.value); };
+let drag = 0;
+addEventListener('dragenter', e => { e.preventDefault(); drag++; $('drop').hidden = false; });
+addEventListener('dragleave', () => { if (--drag <= 0) { drag = 0; $('drop').hidden = true; } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); drag = 0; $('drop').hidden = true; sample.value = ''; void openFile(e.dataTransfer?.files[0]); });
+
+document.querySelectorAll<HTMLElement>('[data-tool]').forEach(b => { b.onclick = () => setTool(b.dataset.tool as Tool); });
+const clear = () => { done = []; current = null; tell(); view.draw(); };
+$('clear').onclick = clear; $('fit').onclick = () => view.fit();
+let bg = Number(store('kesat.zemin') ?? (matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' ? 1 : 0)) % 3;
+const paintBg = () => { view.bg = BGS[bg]; $('stage').style.background = `rgb(${BGS[bg]})`; view.draw(); };
+$('bg').onclick = () => { bg = (bg + 1) % 3; store('kesat.zemin', String(bg)); paintBg(); };
+const small = matchMedia('(max-width: 820px)');
+const panel = () => { const c = document.body.classList; if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
+const expanded = () => $('toggle').setAttribute('aria-expanded', String(small.matches ? document.body.classList.contains('sheet') : !document.body.classList.contains('shut')));
+$('toggle').onclick = panel; small.onchange = expanded; expanded();
+$('allOn').onclick = () => all(255); $('allOff').onclick = () => all(0); $('find').oninput = list;
+$('unit').onchange = e => { unit = Number((e.target as HTMLSelectElement).value); view.draw(); };
+$('error').querySelector('button')!.onclick = () => { $('error').hidden = true; };
+addEventListener('keydown', e => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); file.click(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
+  else if (k === 'enter' && current) { e.preventDefault(); finish(); }
+  else if (k === 'backspace' && current) { current.pts.pop(); if (!current.pts.length) current = null; tell(); view.draw(); }
+  else if (k === 'm') setTool('dist'); else if (k === 'a') setTool('area'); else if (k === 'f') view.fit(); else if (k === 'k') panel();
+});
+
+try {
+  view = new View($<HTMLCanvasElement>('gl'), top);
+  view.overlay = overlay; paintBg();
+  sample.value = SAMPLES[2][0]; void openSample(SAMPLES[2][0]);
+} catch { fail('Tarayıcınız WebGL 2 desteklemiyor. Güncel bir Chrome, Edge, Firefox veya Safari deneyin.'); }
