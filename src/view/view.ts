@@ -99,9 +99,9 @@ export class View {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.draw();
   }
-  fit() {
+  fit(box?: [number, number, number, number]) {
     if (!this.scene) return;
-    const [a, b, c, d] = this.scene.bounds;
+    const [a, b, c, d] = box ?? this.scene.bounds;
     const foot = Math.min(100, this.h * 0.2); // alttaki araç çubuğunun payı
     this.scale = Math.min(this.w / ((c - a) || 1), (this.h - foot) / ((d - b) || 1)) * 0.92;
     this.cam = [(a + c) / 2, (b + d) / 2 - foot / 2 / this.scale];

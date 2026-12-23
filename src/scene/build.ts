@@ -14,8 +14,12 @@ export interface Scene {
   /** Çizgi: ax ay bx by | rgba | katman(u16) bayrak(u8) kalınlık(u8) = 24 bayt. Üçgen köşesi: x y | rgba | katman bayrak 0 = 16 bayt. */
   lines: ArrayBuffer; tris: ArrayBuffer; texts: SceneText[];
   snaps: Float32Array; snapInfo: Uint16Array;
+  /** 3B algılamanın girdisi: düz parçalar (ax ay bx by katman), yaylar ve kapalı şekiller. */
+  segs: Float64Array; arcs: ArcItem[]; shapes: Shape[];
   skipped: Record<string, number>; truncated: boolean;
 }
+export interface ArcItem { layer: number; c: Pt; p0: Pt; p1: Pt; sweep: number }
+export interface Shape { layer: number; pts: Pt[] }
 export const SNAP = { end: 0, mid: 1, center: 2 } as const;
 
 const MAX_ITEMS = 5_000_000;
@@ -37,6 +41,7 @@ export function buildScene(d: Drawing): Scene {
     }
     return i;
   };
+  const G = new Buf(), arcs: ArcItem[] = [], shapes: Shape[] = [];
   const L = new Buf(), T = new Buf(), S = new Buf(), runs: Run[] = [], texts: SceneText[] = [], skipped: Record<string, number> = {};
   let truncated = false;
   const run = (tri: boolean, n: number) => { const r = runs[runs.length - 1]; if (r && r.tri === tri) r.count += n; else runs.push({ tri, start: (tri ? T : L).n / (tri ? 7 : 9), count: n }); };
@@ -98,6 +103,9 @@ export function buildScene(d: Drawing): Scene {
     for (let i = 1; i < p.length; i++) snap([(p[i][0] + p[i - 1][0]) / 2, (p[i][1] + p[i - 1][1]) / 2], SNAP.mid, li);
   };
 
+  const straight = (a: Pt, b: Pt, li: number) => { if (G.n < 2_000_000 && Number.isFinite(a[0] + a[1] + b[0] + b[1])) G.push(a[0], a[1], b[0], b[1], li); };
+  const arcItem = (c: Pt, p0: Pt, p1: Pt, sweep: number, li: number) => { if (arcs.length < 50000) arcs.push({ layer: li, c, p0, p1, sweep }); };
+
   const poly = (v: Pt[], b: number[], w: [number, number][], closed: boolean, m: Mat, p: Pen) => {
     if (!v.length) return;
     const n = v.length, last = closed ? n : n - 1;
@@ -105,6 +113,12 @@ export function buildScene(d: Drawing): Scene {
     for (let i = 0; i < last; i++) {
       const s: Pt[] = [v[i]];
       bulge(s, v[i], v[(i + 1) % n], b[i] ?? 0);
+      const w2 = map(m, s), k = b[i] ?? 0;
+      for (let q = 1; q < w2.length; q++) straight(w2[q - 1], w2[q], p.layer);
+      if (Math.abs(k) > 1e-6) {
+        const [A, B] = [v[i], v[(i + 1) % n]], t = (1 - k * k) / (4 * k);
+        arcItem(apply(m, (A[0] + B[0]) / 2 - (B[1] - A[1]) * t, (A[1] + B[1]) / 2 + (B[0] - A[0]) * t), w2[0], w2[w2.length - 1], Math.abs(4 * Math.atan(k)), p.layer);
+      }
       const [w0, w1] = w[i] ?? [0, 0];
       if (w0 > 0 || w1 > 0) {
         const side = s.map((q, k): [Pt, Pt] => {
@@ -117,6 +131,7 @@ export function buildScene(d: Drawing): Scene {
       pts = pts.concat(s.slice(1));
     }
     path(map(m, pts), p);
+    if (closed && n > 2 && shapes.length < 50000) shapes.push({ layer: p.layer, pts: map(m, pts) });
     ends(map(m, closed ? [...v, v[0]] : v), p.layer);
   };
 
@@ -154,7 +169,7 @@ export function buildScene(d: Drawing): Scene {
     const p = penOf(e, c);
     if (!c.depth) layers[p.layer].count++;
     switch (e.type) {
-      case 'LINE': { const v = map(c.m, [[e.num(10), e.num(20)], [e.num(11), e.num(21)]]); path(v, p); ends(v, p.layer); break; }
+      case 'LINE': { const v = map(c.m, [[e.num(10), e.num(20)], [e.num(11), e.num(21)]]); path(v, p); straight(v[0], v[1], p.layer); ends(v, p.layer); break; }
       case 'XLINE': case 'RAY': case 'VIEWPORT': case 'ATTDEF': case 'SEQEND': break;
       case 'LWPOLYLINE': {
         const v: Pt[] = [], b: number[] = [], w: [number, number][] = [], cw = e.num(43);
@@ -190,6 +205,8 @@ export function buildScene(d: Drawing): Scene {
         if (e.type === 'ARC') { a0 = e.num(50) * Math.PI / 180; sw = e.num(51) * Math.PI / 180 - a0; while (sw <= 1e-9) sw += 2 * Math.PI; while (sw > 2 * Math.PI + 1e-9) sw -= 2 * Math.PI; }
         const v = map(m, arc(x, y, r, a0, sw));
         path(v, p); snap(apply(m, x, y), SNAP.center, p.layer);
+        if (e.type === 'ARC') arcItem(apply(m, x, y), v[0], v[v.length - 1], sw, p.layer);
+        else if (shapes.length < 50000) shapes.push({ layer: p.layer, pts: v });
         if (e.type === 'ARC') { snap(v[0], SNAP.end, p.layer); snap(v[v.length - 1], SNAP.end, p.layer); }
         break;
       }
@@ -214,6 +231,7 @@ export function buildScene(d: Drawing): Scene {
       }
       case 'HATCH': case 'MPOLYGON': {
         const h = readHatch(e), m = frame(e, c);
+        for (const l of h.loops) if (shapes.length < 50000) shapes.push({ layer: p.layer, pts: map(m, l) });
         if (h.solid) tri(map(m, triangulate(h.loops)), p);
         else for (const [a, b] of patternLines(h)) seg(apply(m, a[0], a[1]), apply(m, b[0], b[1]), { ...p, weight: 0 });
         break;
@@ -296,6 +314,11 @@ export function buildScene(d: Drawing): Scene {
     for (let i = 0; i < nt; i++) { const s = i * 7, t = i * 4; f[t] = a[s] - ox; f[t + 1] = a[s + 1] - oy; paint(u8, u16, i * 16 + 8, a[s + 2], a[s + 3], a[s + 4], a[s + 5], 0); } }
   const ns = S.n / 4, snaps = new Float32Array(ns * 2), snapInfo = new Uint16Array(ns * 2);
   for (let i = 0; i < ns; i++) { snaps[i * 2] = S.a[i * 4] - ox; snaps[i * 2 + 1] = S.a[i * 4 + 1] - oy; snapInfo[i * 2] = S.a[i * 4 + 2]; snapInfo[i * 2 + 1] = S.a[i * 4 + 3]; }
+  const segs = G.a.slice(0, G.n);
+  for (let i = 0; i < segs.length; i += 5) { segs[i] -= ox; segs[i + 1] -= oy; segs[i + 2] -= ox; segs[i + 3] -= oy; }
+  const local = (q: Pt): Pt => [q[0] - ox, q[1] - oy];
+  for (const a of arcs) { a.c = local(a.c); a.p0 = local(a.p0); a.p1 = local(a.p1); }
+  for (const a of shapes) a.pts = a.pts.map(local);
   for (const t of texts) { t.m[4] -= ox; t.m[5] -= oy; }
-  return { origin: [ox, oy], bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy], units: d.units, version: d.version, paper, layers, runs, lines, tris, texts, snaps, snapInfo, skipped, truncated };
+  return { origin: [ox, oy], bounds: [x0 - ox, y0 - oy, x1 - ox, y1 - oy], units: d.units, version: d.version, paper, layers, runs, lines, tris, texts, snaps, snapInfo, segs, arcs, shapes, skipped, truncated };
 }

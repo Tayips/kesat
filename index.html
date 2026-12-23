@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>KESAT çizim görüntüleyici</title>
-<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, and measure distances and areas with snapping. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
+<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, measure distances and areas with snapping, and turn a 2D floor plan into a 3D model: walls, doors and windows are detected, can be corrected by hand, and shown as a dollhouse view. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/src/style.css">
@@ -12,6 +12,9 @@
 <header>
   <strong>KESAT</strong>
   <span id="name" title=""></span>
+  <div id="modes" role="tablist" aria-label="Görünüm">
+    <button role="tab" data-mode="view" aria-selected="true">Çizim</button><button role="tab" data-mode="edit" aria-selected="false">Düzenle</button><button role="tab" data-mode="3d" aria-selected="false">3B</button>
+  </div>
   <label class="pick"><span class="sr">Örnek plan</span>
     <select id="sample"><option value="">Örnek planlar</option></select>
   </label>
@@ -22,10 +25,26 @@
   <div id="work">
   <section id="stage" aria-label="Çizim alanı">
     <canvas id="gl"></canvas><canvas id="top"></canvas>
+    <div id="three" hidden><div id="tags"></div></div>
     <div id="hint" role="status"></div>
     <div id="busy" role="status" hidden><i></i><span></span></div>
     <div id="error" role="alert" hidden><p></p><button>Kapat</button></div>
-    <nav id="tools" aria-label="Araçlar">
+    <nav class="tools" data-for="edit" aria-label="Düzenleme araçları" hidden>
+      <button data-edit="select" aria-pressed="true" title="Seç, sürükle (Esc)"><svg viewBox="0 0 24 24"><path d="m6 3 13 9-6 1 3 6-3 1-3-6-4 4z"/></svg>Seç</button>
+      <button data-edit="wall" aria-pressed="false" title="Duvar çiz (D)"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 12h18M9 6v6m6 0v6"/></svg>Duvar</button>
+      <button data-edit="door" aria-pressed="false" title="Kapı ekle"><svg viewBox="0 0 24 24"><path d="M6 21V3h12v18M3 21h18M14 12v1"/></svg>Kapı</button>
+      <button data-edit="window" aria-pressed="false" title="Pencere ekle"><svg viewBox="0 0 24 24"><path d="M5 4h14v14H5zM12 4v14M5 11h14M3 20h18"/></svg>Pencere</button>
+      <button data-edit="column" aria-pressed="false" title="Kolon ekle"><svg viewBox="0 0 24 24"><path d="M8 5h8v14H8zM6 3h12v2H6zM6 19h12v2H6z"/></svg>Kolon</button>
+      <button id="undo" title="Geri al (Ctrl+Z)" disabled><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg>Geri al</button>
+      <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>
+    </nav>
+    <nav class="tools" data-for="3d" aria-label="3B araçları" hidden>
+      <button id="fit3" title="Modeli ortala (F)"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Perspektif</button>
+      <button id="top3" title="Üstten bak (T)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 11h9M13 4v10m0 6v-3"/></svg>Üstten</button>
+      <button id="names" aria-pressed="true" title="Oda adları"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Oda adları</button>
+      <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>
+    </nav>
+    <nav id="tools" class="tools" data-for="view" aria-label="Araçlar">
       <button data-tool="pan" aria-pressed="true" title="Gezin (Esc)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3 9 6m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3"/></svg>Gezin</button>
       <button data-tool="dist" aria-pressed="false" title="Mesafe ölç (M)"><svg viewBox="0 0 24 24"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2m1-5 3 3m0-6 2 2"/></svg>Mesafe</button>
       <button data-tool="area" aria-pressed="false" title="Alan ölç (A)"><svg viewBox="0 0 24 24"><path d="M4 7 14 4l6 8-4 8H6zM4 7l12 13M14 4 6 20"/></svg>Alan</button>
@@ -46,6 +65,16 @@
     <input id="find" type="search" placeholder="Katman ara" aria-label="Katman ara">
     <div class="row"><button id="allOn">Hepsini aç</button><button id="allOff">Hepsini kapat</button></div>
     <ul id="list"></ul>
+  </aside>
+  <aside id="model" aria-label="Model" hidden>
+    <h2>Model</h2>
+    <p id="stats"></p><p id="warn" hidden></p>
+    <div id="inspect" hidden></div>
+    <label class="field">Kat planı <select id="plan"></select></label>
+    <label class="field">Kat yüksekliği <span><input id="height" type="number" min="200" max="1000" step="5"> cm</span></label>
+    <h3>Hangi katman ne?</h3>
+    <div id="roles"></div>
+    <button id="reset">Baştan algıla</button>
   </aside>
 </main>
 <div id="drop" hidden>Çizimi buraya bırakın</div>

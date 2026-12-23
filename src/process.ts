@@ -13,7 +13,7 @@ export async function load(data: ArrayBuffer, send: (r: Reply, t: Transferable[]
     }
     send({ step: 'Çizim hazırlanıyor' }, []);
     const s = sceneFromDxf(bytes);
-    send({ scene: s }, [s.lines, s.tris, s.snaps.buffer as ArrayBuffer, s.snapInfo.buffer as ArrayBuffer]);
+    send({ scene: s }, [s.lines, s.tris, s.snaps.buffer as ArrayBuffer, s.snapInfo.buffer as ArrayBuffer, s.segs.buffer as ArrayBuffer]);
   } catch (e) {
     send({ error: e instanceof Error ? e.message : String(e) }, []);
   }

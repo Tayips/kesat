@@ -1,7 +1,9 @@
 import type { Scene } from './scene/build.ts';
 import type { Pt } from './scene/geom.ts';
 import { fmtArea, fmtLength, guessUnit, pathLength, polyArea, SnapIndex, UNITS } from './view/measure.ts';
+import { Editor, type EditTool } from './edit.ts';
 import { View, type Rgb } from './view/view.ts';
+import type { View3 } from './view/three.ts';
 import type { Reply } from './process.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -12,6 +14,7 @@ const ERRORS: Record<string, string> = {
   DWG_READ: 'DWG dosyası çözülemedi. CAD programınızda DXF olarak kaydedip onu açmayı deneyin.',
   DWG_ENGINE: 'DWG motoru bu tarayıcıda başlatılamadı. Dosyayı DXF olarak kaydedip açabilirsiniz.',
   EMPTY: 'Dosya açıldı ama içinde gösterilecek çizim bulunamadı.',
+  THREE: '3B görünüm bu tarayıcıda başlatılamadı. Güncel bir Chrome, Edge, Firefox veya Safari deneyin.',
   FETCH: 'Örnek plan yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.',
 };
 const BGS: Rgb[] = [[255, 255, 255], [20, 22, 26], [18, 48, 128]];
@@ -19,6 +22,8 @@ const BGS: Rgb[] = [[255, 255, 255], [20, 22, 26], [18, 48, 128]];
 const top = $<HTMLCanvasElement>('top'), hint = $('hint');
 type Tool = 'pan' | 'dist' | 'area';
 interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
+type Mode = 'view' | 'edit' | '3d';
+let editor: Editor, v3: View3 | null = null, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
 let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
 let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
 
@@ -61,8 +66,40 @@ function show(name: string, s: Scene) {
   $('name').textContent = $('name').title = name;
   const skipped = Object.entries(s.skipped).map(([k, n]) => `${n} ${k}`).join(', ');
   $('note').textContent = $('note').title = [!known && 'Birim dosyada yazmıyor, tahmin edildi.', s.paper && 'Model alanı boş, pafta gösteriliyor.', s.truncated && 'Çizim çok büyük, bir bölümü gösteriliyor.', skipped && `Gösterilemeyen öğeler: ${skipped}`].filter(Boolean).join(' ');
-  view.load(s); list(); setTool('pan');
+  ready3 = false; view.load(s); list(); setTool('pan'); void setMode('view');
 }
+
+// Görünümler: Çizim, Düzenle (algılanan model planın üstünde), 3B
+function model() {
+  if (ready3 || !scene) return;
+  ready3 = true; editor.open(scene, $('name').textContent ?? '', (UNITS[unit] ?? UNITS[guessUnit(scene.bounds[2] - scene.bounds[0])])[1]);
+}
+async function setMode(m: Mode) {
+  if (!scene) return;
+  mode = m;
+  if (m !== 'view') { setTool('pan'); model(); }
+  document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
+  document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
+  $('layers').hidden = m !== 'view'; $('model').hidden = m === 'view'; $('three').hidden = m !== '3d';
+  if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
+  view.draw();
+  if (m === '3d') {
+    if (!v3) {
+      busy('3B motoru yükleniyor');
+      try { const { View3 } = await import('./view/three.ts'); v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
+    }
+    if (mode === '3d') { v3.load(editor.model, editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
+  }
+}
+let dirty3: 'no' | 'yes' | 'fit' = 'fit';
+function modelChanged(refit: boolean) {
+  if (refit) planBounds = null;
+  dirty3 = refit || dirty3 === 'fit' ? 'fit' : 'yes';
+  if (mode === '3d' && v3) { v3.load(editor.model, editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
+  if (mode === 'edit' && refit) focusPlan();
+}
+/** Düzenlemeye geçince seçili kat planını ekrana getirir; aynı plana ikinci kez dokunmaz. */
+function focusPlan() { const b = editor.bounds(), k = JSON.stringify(b); if (b && planBounds === null) { planBounds = k; view.fit(b); } }
 
 // Katmanlar
 function list() {
@@ -122,6 +159,7 @@ function addPoint(x: number, y: number, r: number, ortho: boolean) {
 }
 
 function overlay(c: CanvasRenderingContext2D) {
+  if (mode === 'edit') return editor.overlay(c);
   const red = '#e3342f';
   const tag = (s: string, [x, y]: Pt) => {
     c.font = '600 15px Barlow, Arial, sans-serif'; const w = c.measureText(s).width + 14;
@@ -158,14 +196,16 @@ function overlay(c: CanvasRenderingContext2D) {
 
 // Fare ve dokunma: bir parmak/tuş kaydırır, iki parmak yakınlaştırır, kaydırmadan bırakılan dokunuş nokta koyar.
 const ptrs = new Map<number, Pt>();
-let moved = 0;
+let moved = 0, editing = false;
+const reach = (e: PointerEvent) => (e.pointerType === 'touch' ? 24 : 14);
 const local = (e: MouseEvent): Pt => { const r = top.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-top.onpointerdown = e => { top.setPointerCapture(e.pointerId); if (!ptrs.size) moved = 0; ptrs.set(e.pointerId, local(e)); if (ptrs.size > 1) moved = 99; };
+top.onpointerdown = e => { top.setPointerCapture(e.pointerId); if (!ptrs.size) moved = 0; const p = local(e); ptrs.set(e.pointerId, p); if (ptrs.size > 1) moved = 99; else if (mode === 'edit' && e.button === 0) editing = editor.down(p[0], p[1], reach(e)); };
 top.onpointermove = e => {
   if (!scene) return;
   const p = local(e), prev = ptrs.get(e.pointerId);
   if (prev) {
-    if (ptrs.size === 1) {
+    if (editing) editor.move(p[0], p[1], reach(e), e.shiftKey);
+    else if (ptrs.size === 1) {
       moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
       if (moved > 4) { top.classList.add('drag'); view.pan(p[0] - prev[0], p[1] - prev[1]); }
     } else {
@@ -176,12 +216,14 @@ top.onpointermove = e => {
   }
   const w = view.toWorld(p[0], p[1]), f = (v: number) => v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   $('pos').textContent = `X ${f(w[0] + scene.origin[0])}  Y ${f(w[1] + scene.origin[1])}`;
+  if (mode === 'edit' && !prev) editor.move(p[0], p[1], reach(e), e.shiftKey);
   if (tool !== 'pan') { cursor = pick(p[0], p[1], 14, e.shiftKey); view.draw(); }
 };
 const up = (e: PointerEvent) => {
   const had = ptrs.delete(e.pointerId);
   top.classList.remove('drag');
-  if (had && e.type === 'pointerup' && e.button === 0 && !ptrs.size && moved <= 4) { const p = local(e); addPoint(p[0], p[1], e.pointerType === 'touch' ? 24 : 14, e.shiftKey); }
+  if (editing) { editing = false; editor.up(); return; }
+  if (had && e.type === 'pointerup' && e.button === 0 && !ptrs.size && moved <= 4) { const p = local(e); if (mode === 'edit') editor.click(p[0], p[1], reach(e), e.shiftKey); else addPoint(p[0], p[1], reach(e), e.shiftKey); }
 };
 top.onpointerup = up; top.onpointercancel = up;
 top.addEventListener('wheel', e => { e.preventDefault(); const p = local(e), d = e.deltaY * (e.deltaMode ? 20 : 1); view.zoom(p[0], p[1], Math.exp(-Math.max(-300, Math.min(300, d)) * (e.ctrlKey ? 0.01 : 0.0018))); }, { passive: false });
@@ -210,28 +252,38 @@ document.querySelectorAll<HTMLElement>('[data-tool]').forEach(b => { b.onclick =
 const clear = () => { done = []; current = null; tell(); view.draw(); };
 $('clear').onclick = clear; $('fit').onclick = () => view.fit();
 let bg = Number(store('kesat.zemin') ?? (matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' ? 1 : 0)) % 3;
-const paintBg = () => { view.bg = BGS[bg]; $('stage').style.background = `rgb(${BGS[bg]})`; view.draw(); };
+const paintBg = () => { view.bg = BGS[bg]; $('stage').style.background = `rgb(${BGS[bg]})`; view.draw(); v3?.dark(bg > 0); };
 $('bg').onclick = () => { bg = (bg + 1) % 3; store('kesat.zemin', String(bg)); paintBg(); };
 const small = matchMedia('(max-width: 820px)');
 const panel = () => { const c = document.body.classList; if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
 const expanded = () => $('toggle').setAttribute('aria-expanded', String(small.matches ? document.body.classList.contains('sheet') : !document.body.classList.contains('shut')));
-$('toggle').onclick = panel; small.onchange = expanded; expanded();
+$('toggle').onclick = panel; document.querySelectorAll<HTMLElement>('.panel').forEach(b => { b.onclick = panel; }); small.onchange = expanded; expanded();
 $('allOn').onclick = () => all(255); $('allOff').onclick = () => all(0); $('find').oninput = list;
-$('unit').onchange = e => { unit = Number((e.target as HTMLSelectElement).value); view.draw(); };
+$('unit').onchange = e => { unit = Number((e.target as HTMLSelectElement).value); ready3 = false; if (mode !== 'view') void setMode(mode); view.draw(); };
+document.querySelectorAll<HTMLElement>('[data-mode]').forEach(b => { b.onclick = () => void setMode(b.dataset.mode as Mode); });
+document.querySelectorAll<HTMLElement>('[data-edit]').forEach(b => { b.onclick = () => editor.setTool(b.dataset.edit as EditTool); });
+$('undo').onclick = () => editor.undo();
+$('fit3').onclick = () => v3?.fit(); $('top3').onclick = () => v3?.fit(true);
+$('names').onclick = () => { if (!v3) return; v3.showNames = !v3.showNames; $('names').setAttribute('aria-pressed', String(v3.showNames)); v3.draw(); };
 $('error').querySelector('button')!.onclick = () => { $('error').hidden = true; };
 addEventListener('keydown', e => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); file.click(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'z' && mode !== 'view') { e.preventDefault(); editor.undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (k === 'k') return panel();
+  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); return; }
+  if (mode === 'edit') { if (k === 'escape') editor.cancel(); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
   if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
   else if (k === 'enter' && current) { e.preventDefault(); finish(); }
   else if (k === 'backspace' && current) { current.pts.pop(); if (!current.pts.length) current = null; tell(); view.draw(); }
-  else if (k === 'm') setTool('dist'); else if (k === 'a') setTool('area'); else if (k === 'f') view.fit(); else if (k === 'k') panel();
+  else if (k === 'm') setTool('dist'); else if (k === 'a') setTool('area'); else if (k === 'f') view.fit();
 });
 
 try {
   view = new View($<HTMLCanvasElement>('gl'), top);
+  editor = new Editor(view, (x, y, r) => pick(x, y, r, false).at, modelChanged, t => { hint.textContent = t; });
   view.overlay = overlay; paintBg();
   sample.value = SAMPLES[2][0]; void openSample(SAMPLES[2][0]);
 } catch { fail('Tarayıcınız WebGL 2 desteklemiyor. Güncel bir Chrome, Edge, Firefox veya Safari deneyin.'); }
