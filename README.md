@@ -8,6 +8,7 @@
 - Listeden mobilya ekletir; eşyalar duvara yaslanır, sürüklenir, döndürülür.
 - Oda oda zemin malzemesi, duvar boyası ve dış cephe rengi seçtirir.
 - Elektrik projesindeki priz, anahtar, lamba ve hatları yazan yüksekliklerinde 3B gösterir; linyeler tek tek seçilir.
+- Gece ve gündüz arasında geçer; gece lambalar odaları aydınlatır, anahtarlar projede bağlı oldukları lambayı yakar.
 - Planın içinde üçüncü şahıs karakterle gezdirir. Bilgisayarda klavye ve fareyle, telefonda dokunarak kullanılır.
 
 Çizimleriniz bilgisayarınızdan çıkmaz, tamamı tarayıcıda işlenir.
@@ -29,6 +30,7 @@ npm run build   # dist/ klasörüne yayın sürümü
 - `src/model/finish.ts` oda malzemeleri; `src/view/finish.ts` dokular; `src/paint.ts` seçim kartı.
 - `src/model/place.ts` eşya listesi ve yerleştirme; `src/goods.ts` eşya kartı.
 - `src/model/electric.ts` elektrik sembolleri ve linyeler; `src/view/electric.ts` 3B cihazlar; `src/power.ts` elektrik kartı.
+- `src/model/light.ts` anahtar-lamba bağı ve ışığın duvarda durması; `src/view/lamps.ts` lamba ışığının çizimi.
 - `src/model/solid.ts` çarpışma; `src/view/walk.ts` avatar, kamera ve kumanda.
 - Henüz gösterilmeyenler: pafta (layout) sekmeleri, REGION, 3DSOLID, MLINE, TOLERANCE, dış referanslar (XREF), resimler.
 

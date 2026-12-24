@@ -92,7 +92,7 @@ async function setMode(m: Mode) {
       busy('3B motoru yükleniyor');
       try { const [{ View3 }, { Walker }] = await Promise.all([import('./view/three.ts'), import('./view/walk.ts')]);
         v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); v3.picked = (plan, room) => palette.pick(plan, room); v3.input = { grab: (x, y) => goods.grab(x, y), drag: (x, y) => goods.drag(x, y), drop: () => goods.drop(), hover: (x, y) => goods.hover(x, y), click: (x, y) => { if (!editor.template && power.click(x, y)) return true; topPlan(); return goods.click(x, y); } };
-        walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help'), level: i => { cur = i; levels(); } }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
+        walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help'), lights: $('lights'), level: i => { cur = i; levels(); } }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
     if (mode !== '3d' && mode !== 'walk') return;
     load3();
@@ -123,6 +123,7 @@ function levels() {
 let keep = false;
 /** 3B'de eşya hep görünen en üst kata konur: düzenlenen plan o kat olur. */
 function topPlan() { const p = v3?.top ?? -1; if (p !== editor.plan && editor.stack().some(q => q.plan === p)) { keep = true; editor.setPlan(p); keep = false; } }
+function toggleNight() { if (!v3) return; v3.setNight(!v3.night); document.querySelectorAll<HTMLElement>('.night').forEach(b => b.setAttribute('aria-pressed', String(v3!.night))); if (mode === '3d') power.sync(true); }
 function toggleFurn() {
   furn = !furn; document.querySelectorAll<HTMLElement>('.furn').forEach(b => b.setAttribute('aria-pressed', String(furn)));
   dirty3 = dirty3 === 'fit' ? 'fit' : 'yes'; void setMode(mode);
@@ -306,7 +307,7 @@ $('eye').onclick = () => walker?.toggleView(); $('home').onclick = () => walker?
 $('mapToggle').onclick = () => { const on = $('map').hidden; $('map').hidden = !on; $('mapToggle').setAttribute('aria-pressed', String(on)); };
 $('full').onclick = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void $('stage').requestFullscreen?.().catch(() => { hint.textContent = 'Tam ekran burada kullanılamıyor'; setTimeout(() => { if (mode === 'walk') hint.textContent = ''; }, 2500); }); };
 document.querySelectorAll<HTMLElement>('.tools button').forEach(b => b.addEventListener('click', () => { if (mode === 'walk') b.blur(); }));
-document.querySelectorAll<HTMLElement>('.furn').forEach(b => { b.onclick = toggleFurn; });
+document.querySelectorAll<HTMLElement>('.furn').forEach(b => { b.onclick = toggleFurn; }); document.querySelectorAll<HTMLElement>('.night').forEach(b => { b.onclick = toggleNight; });
 $('undo').onclick = () => editor.undo();
 $('fit3').onclick = () => v3?.fit(); $('top3').onclick = () => v3?.fit(true);
 $('names').onclick = () => { if (!v3) return; v3.showNames = !v3.showNames; $('names').setAttribute('aria-pressed', String(v3.showNames)); v3.draw(); };
@@ -319,6 +320,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === 'k') return panel();
   if (k === 'e' && (mode === 'walk' || mode === '3d')) return toggleFurn();
+  if (k === 'n' && (mode === 'walk' || mode === '3d')) return toggleNight();
   if (mode === 'walk') return;
   if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'l' && !$('powerBtn').hidden) $('powerBtn').click(); else if (k === 'escape') { palette.show(false); power.hide(); goods.close(); } else if ((k === 'delete' || k === 'backspace') && editor.item >= 0) editor.remove(); else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); return; }
   if (mode === 'edit') { if (k === 'escape') { if (goods.active) goods.close(); else editor.cancel(); } else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }

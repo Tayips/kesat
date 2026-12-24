@@ -31,6 +31,7 @@
         <div id="where"><b id="room"></b><span id="gap"></span></div>
         <canvas id="map" width="360" height="300" title="Gitmek istediğiniz yere tıklayın"></canvas>
         <p id="help"><span class="mouse"><b>W A S D</b> yürü, <b>Shift</b> koş, <b>Boşluk</b> zıpla. Sürükleyerek etrafa bakın, çift tıklarsanız fare kilitlenir.</span><span class="touch">Soldaki kolla yürüyün, sonuna kadar iterseniz koşar. Ekranı sürükleyerek bakın.</span></p>
+        <div id="lights" hidden></div>
         <div id="stick"><i></i></div><button id="jump">Zıpla</button>
       </div>
     </div>
@@ -61,6 +62,7 @@
       <div id="powerInfo" hidden></div>
       <label class="tick"><input id="powerOn" type="checkbox"> Cihazları göster</label>
       <label class="tick"><input id="powerLines" type="checkbox"> Hatları göster</label>
+      <button id="powerAll"></button>
       <h3>Linyeler</h3><div id="circuits"></div>
       <h3>Toplam</h3><p id="powerCount"></p>
       <p>Bilgi için bir prize ya da lambaya tıklayın.</p>
@@ -76,12 +78,14 @@
       <button id="goodsBtn" aria-pressed="false" title="Eşya ekle"><svg viewBox="0 0 24 24"><path d="M4 11V8a2 2 0 0 1 2-2h5M3 11h3v4h12v-4h3v7H3zM18 2v7m-3.5-3.5h7"/></svg>Eşya ekle</button>
       <button id="powerBtn" aria-pressed="false" title="Elektrik tesisatı (L)" hidden><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>Elektrik</button>
       <button id="names" aria-pressed="true" title="Oda adları"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Oda adları</button>
+      <button class="night" aria-pressed="false" title="Gece ve gündüz (N)"><svg viewBox="0 0 24 24"><path d="M19 14.5A8 8 0 0 1 9.5 5a8 8 0 1 0 9.5 9.5z"/></svg>Gece</button>
       <button class="furn" aria-pressed="true" title="Mobilyaları göster (E)"><svg viewBox="0 0 24 24"><path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 11h3v4h12v-4h3v7H3zM5 18v2m14-2v2"/></svg>Mobilya</button>
       <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>
     </nav>
     <nav class="tools" data-for="walk" aria-label="Gezinti araçları" hidden>
       <button id="eye" title="Birinci / üçüncü şahıs (V)"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Bakış</button>
       <button id="mapToggle" aria-pressed="true" title="Mini harita"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14m6-12v14"/></svg>Harita</button>
+      <button class="night" aria-pressed="false" title="Gece ve gündüz (N)"><svg viewBox="0 0 24 24"><path d="M19 14.5A8 8 0 0 1 9.5 5a8 8 0 1 0 9.5 9.5z"/></svg>Gece</button>
       <button class="furn" aria-pressed="true" title="Mobilyaları göster (E)"><svg viewBox="0 0 24 24"><path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 11h3v4h12v-4h3v7H3zM5 18v2m14-2v2"/></svg>Mobilya</button>
       <button id="home" title="Başlangıç noktasına dön"><svg viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M6 9v11h12V9"/></svg>Başa dön</button>
       <button id="full" title="Tam ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Tam ekran</button>

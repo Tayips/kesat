@@ -58,7 +58,7 @@ export function wiring(s: Scene, k: number): Wiring {
 }
 
 /** Yerine oturmuş cihaz. p: duvar yüzündeki ya da tavandaki nokta, a: odaya bakan yön, h: orta kot. */
-export interface Device { kind: Gear; at: Pt; p: Pt; a: number; h: number; circuit: string; label: string; gangs: number; drawn: boolean; room: string }
+export interface Device { kind: Gear; at: Pt; p: Pt; a: number; h: number; circuit: string; label: string; gangs: number; drawn: boolean; room: string; /** Odanın sırası; dışarısı -2. */ place: number }
 export interface Power { devices: Device[]; wires: Wire[]; top: number }
 /** Sembolleri verilen katın duvarlarına asar. box: planın sınırı; dışarıdaki lejant ve şemalar alınmaz. */
 export function mount(w: Wiring, m: Model, f: Floor, box: ArrayLike<number> | null): Power {
@@ -87,7 +87,7 @@ export function mount(w: Wiring, m: Model, f: Floor, box: ArrayLike<number> | nu
       if (best === reach && here === -2) continue;
     }
     if (!Number.isFinite(h)) h = 1;
-    devices.push({ kind: q.kind, at: q.at, p, a, h, circuit: q.circuit, label: q.label, gangs: q.gangs, drawn: q.h !== null, room: room >= 0 ? f.rooms[room].name : room === -2 ? 'Dışarı' : '' });
+    devices.push({ kind: q.kind, at: q.at, p, a, h, circuit: q.circuit, label: q.label, gangs: q.gangs, drawn: q.h !== null, place: room, room: room >= 0 ? f.rooms[room].name : room === -2 ? 'Dışarı' : '' });
   }
   if (!devices.length) return { devices, wires: [], top };
   const wires = w.wires.filter(q => near(q.a) && near(q.b));

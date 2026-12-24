@@ -7,6 +7,8 @@ import { clip, facing, facingEnd, finishes, floorFor, isFloor, isWall, locator, 
 import { finishMat } from './finish.ts';
 import type { Device } from '../model/electric.ts';
 import { PowerMesh, type PowerView } from './electric.ts';
+import { deviceKey, isLight } from '../model/light.ts';
+import { Lamps } from './lamps.ts';
 import { outline, type Item } from '../model/furniture.ts';
 import { hitItem } from '../model/place.ts';
 import { furnishMesh, FMATS, type FMat } from './furnish.ts';
@@ -163,7 +165,7 @@ export class View3 {
   constructor(readonly host: HTMLElement, private labels: HTMLElement) {
     this.r = new T.WebGLRenderer({ antialias: true });
     this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1));
-    this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
+    this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFShadowMap; this.r.shadowMap.autoUpdate = false;
     host.prepend(this.r.domElement);
     const mat = (color: number, o: Partial<T.MeshStandardMaterialParameters> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.9, ...o });
     this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), stair: mat(0xe2ddd2), rail: mat(0x3a4150, { roughness: 0.5 }), ceil: mat(0xfbfaf7, { roughness: 1, side: T.DoubleSide }), ...furnitureMats() };
@@ -228,7 +230,21 @@ export class View3 {
   readonly power: PowerView = { on: true, lines: false, only: null };
   get shown(): Storey[] { return this.list; }
   setPower(q: Partial<PowerView>) { Object.assign(this.power, q); this.rewire(); this.draw(); }
-  private rewire() { this.wiring.build(this.list, this.walking ? { ...this.power, only: null } : this.power); if (!this.wiring.group.parent) this.scene.add(this.wiring.group); this.r.shadowMap.needsUpdate = true; }
+  readonly lamps = new Lamps(); night = false; private isDark = false;
+  /** Lambaları yakar ya da söndürür. */
+  light(keys: string[] | boolean) { if (typeof keys === 'boolean') this.lamps.every(keys); else this.lamps.toggle(keys); this.rewire(); this.draw(); }
+  /** Gece olunca bütün lambalar yanar, gündüz olunca söner; sonra anahtarlarla tek tek değişir. */
+  setNight(on: boolean) { this.night = on; this.mood(); this.light(on); }
+  private mood() {
+    const n = this.night, w = this.walking, c = n ? 0x0a1128 : this.isDark ? 0x0d1a3a : 0xe4ebfa; this.scene.background = new T.Color(c);
+    this.sky.color.set(n ? 0x7f95e0 : 0xf4f7ff); this.sky.groundColor.set(n ? 0x39436b : 0xd9d0c2); this.sky.intensity = n ? (w ? 0.35 : 0.6) : w ? 2.2 : 2.6;
+    this.sun.color.set(n ? 0x9db2ff : 0xfff4e2); this.sun.intensity = n ? 0.45 : w ? 1.9 : 2.2; this.fill.intensity = w ? (n ? 0.06 : 0.9) : 0;
+    (this.ground.material as T.MeshStandardMaterial).color.set(w ? 0x8fa67c : n ? 0x8c95b0 : this.groundColor); this.draw();
+  }
+  private rewire() {
+    // Çizimde lamba yoksa odalara varsayılan lambalar yalnız yandıklarında görünür.
+    const extra = this.lamps.all.flatMap(q => { const f = this.list[q.level]; return q.device || !(this.night || this.lamps.isOn([q.key])) ? [] : [{ f, d: { kind: 'lamp' as const, at: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, p: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, a: 0, h: q.y - q.lo + 0.48, circuit: '', label: q.key, gangs: 1, drawn: false, room: '', place: q.room } }]; });
+    this.wiring.build(this.list, this.walking ? { ...this.power, only: null } : this.power, (d, f) => isLight(d) && this.lamps.isOn([d.label.includes(':oda') ? d.label : deviceKey(f.plan, d)]), extra); this.lamps.teach(this.scene); if (!this.wiring.group.parent) this.scene.add(this.wiring.group); this.r.shadowMap.needsUpdate = true; }
   private where(d: Device, f: Storey) { return new T.Vector3(d.p[0] + Math.cos(d.a) * 0.03 + f.at[0], f.z + d.h - (d.kind === 'lamp' ? 0.4 : 0), -d.p[1] - Math.sin(d.a) * 0.03 - f.at[1]); }
   /** Ekrandaki noktaya en yakın, duvar arkasında kalmayan cihaz. */
   deviceAt(cx: number, cy: number): { d: Device; plan: number } | null {
@@ -249,7 +265,7 @@ export class View3 {
   private shift() { const w = this.host.clientWidth, h = this.host.clientHeight, [r, b] = this.walking ? [0, 0] : this.inset; if (!w || !h) return; if (r || b) this.cam.setViewOffset(w, h, r / 2, b / 2, w, h); else this.cam.clearViewOffset(); }
   private size() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.shift(); this.cam.updateProjectionMatrix(); this.render(); }
 
-  dark(on: boolean) { const c = on ? 0x0d1a3a : 0xe4ebfa; this.scene.background = new T.Color(c); this.scene.fog = null; this.groundColor = on ? 0x1a2c5c : 0xcfdaf2; if (!this.walking) (this.ground.material as T.MeshStandardMaterial).color.set(this.groundColor); this.draw(); }
+  dark(on: boolean) { this.isDark = on; this.groundColor = on ? 0x1a2c5c : 0xcfdaf2; this.mood(); }
 
   load(list: Storey[], refit: boolean) {
     const last = list[list.length - 1], floor = last.floor;
@@ -266,7 +282,7 @@ export class View3 {
       for (const z of [-0.045, 0.045]) { const k = new T.Mesh(new T.BoxGeometry(0.11, 0.018, 0.018).translate(leaf.w - 0.11, 1.02, z), this.mats.frame); o.add(k); }
       o.add(b); o.position.set(leaf.at[0], leaf.z, -leaf.at[1]); this.group.add(o); this.leaves.push({ leaf, o, k: 1 });
     }
-    this.rewire(); this.swing(() => 1, 1);
+    this.lamps.load(list, built.leaves); if (refit) this.lamps.every(this.night); this.rewire(); this.swing(() => 1, 1);
     const top = last.z + last.model.height - 0.06, roof = new Mesh3(); // duvar tepesinden az aşağıda: birleşimden güneş sızmasın
     for (const [x0, y0, x1, y1] of last.roof) roof.quad([x0, top, -y0], [x1, top, -y0], [x1, top, -y1], [x0, top, -y1]);
     this.roof = roof.pos.length ? roof.geometry() : null;
@@ -311,16 +327,16 @@ export class View3 {
   swing(want: (l: Leaf) => number, step: number) {
     let moved = false;
     for (const l of this.leaves) { const w = want(l.leaf), k = l.k + Math.max(-step, Math.min(step, w - l.k)); if (k !== l.k || step >= 1) { l.k = k; moved = true; const e = k * k * (3 - 2 * k); l.o.rotation.y = l.leaf.shut + (l.leaf.open - l.leaf.shut) * e; } }
+    this.leaves.forEach((l, i) => this.lamps.door(i, l.k > 0.35, l.leaf.at));
     if (moved) this.r.shadowMap.needsUpdate = true;
   }
   /** Gezinti: tavan kapanır, kamera kumandası karaktere geçer. */
   indoor(on: boolean) {
     if (on && !this.walking) this.saved = { p: this.cam.position.clone(), near: this.cam.near, far: this.cam.far };
     this.walking = on; this.extra.visible = this.rim.visible = !on; this.spot.visible = false; this.rewire(); this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
-    this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.fill.intensity = on ? 0.9 : 0; this.sun.intensity = on ? 1.9 : 2.2; this.sky.intensity = on ? 2.2 : 2.6;
-    (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x8fa67c : this.groundColor);
+    this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.mood();
     if (this.ceiling) { this.scene.remove(this.ceiling); this.ceiling.geometry.dispose(); this.ceiling = null; }
-    if (on && this.roof) { this.ceiling = new T.Mesh(this.roof.clone(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: T.DoubleSide })); this.ceiling.castShadow = this.ceiling.receiveShadow = true; this.scene.add(this.ceiling); }
+    if (on && this.roof) { this.ceiling = new T.Mesh(this.roof.clone(), new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: T.DoubleSide })); this.ceiling.castShadow = this.ceiling.receiveShadow = true; this.scene.add(this.ceiling); this.lamps.teach(this.ceiling); }
     if (!on) this.swing(() => 1, 1);
     this.r.shadowMap.needsUpdate = true;
   }

@@ -59,7 +59,7 @@ export class Walker {
   private av = new Avatar(); private solid: Solids = { blocks: [], posts: [] }; private list: Storey[] = []; private cur = 0; private home: { p: Pt; z: number; yaw: number } = { p: [0, 0], z: 0, yaw: 0 };
   private map: { x: number; y: number; k: number; bg: HTMLCanvasElement } | null = null; private range = 100; private floorZ = 0;
 
-  constructor(private v: View3, private hud: { room: HTMLElement; gap: HTMLElement; map: HTMLCanvasElement; stick: HTMLElement; jump: HTMLElement; help: HTMLElement; level: (i: number) => void }) {
+  constructor(private v: View3, private hud: { room: HTMLElement; gap: HTMLElement; map: HTMLCanvasElement; stick: HTMLElement; jump: HTMLElement; help: HTMLElement; level: (i: number) => void; lights: HTMLElement }) {
     const el = v.r.domElement, drags = new Map<number, Pt>();
     const look = (dx: number, dy: number, k: number) => { this.yaw -= dx * k; this.pitch = Math.max(-1.2, Math.min(1.1, this.pitch - dy * k)); };
     el.addEventListener('pointerdown', e => { if (!this.on) return; el.setPointerCapture(e.pointerId); drags.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -73,7 +73,7 @@ export class Walker {
     // Fareyi kilitlemek her yerde serbest değil; olmazsa sürükleyerek bakılır.
     el.addEventListener('dblclick', () => { if (!this.on) return; try { void Promise.resolve(el.requestPointerLock()).catch(() => {}); } catch { /* izin yok */ } });
     el.addEventListener('wheel', e => { if (!this.on) return; e.preventDefault(); this.first = false; this.dist = Math.max(1.2, Math.min(7, this.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
-    addEventListener('keydown', e => { if (!this.on || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return; if (/^(Key[WASD]|Arrow|Space|Shift)/.test(e.code)) { e.preventDefault(); this.keys.add(e.code); this.hud.help.classList.add('seen'); } else if (e.code === 'KeyV' && !e.repeat) this.toggleView(); });
+    addEventListener('keydown', e => { if (!this.on || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return; if (/^(Key[WASD]|Arrow|Space|Shift)/.test(e.code)) { e.preventDefault(); this.keys.add(e.code); this.hud.help.classList.add('seen'); } else if (e.code === 'KeyV' && !e.repeat) this.toggleView(); else if ((e.code === 'KeyF' || e.code === 'KeyG') && !e.repeat) this.press(e.code === 'KeyF' ? 0 : 1); });
     addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
     // Dokunmatik kol
     const pad = hud.stick, knob = pad.firstElementChild as HTMLElement; let id = -1;
@@ -83,6 +83,14 @@ export class Walker {
     hud.jump.addEventListener('pointerdown', () => this.jump());
     hud.map.addEventListener('click', e => { const m = this.map; if (!m) return; const r = hud.map.getBoundingClientRect(); this.go([m.x + (e.clientX - r.left) * hud.map.width / r.width / m.k, m.y - (e.clientY - r.top) * hud.map.height / r.height / m.k]); });
   }
+  /** Yakındaki anahtarın düğmeleri. */
+  private keysNear: string[][] = []; private shown = '';
+  private switches() {
+    const { groups, at } = this.v.lamps.near(this.pos, this.z), box = this.hud.lights, seen = !at || ray(this.solid, [...this.pos, this.z + 1.1], ((d: Pt, l: number) => [d[0] / l, d[1] / l, 0] as [number, number, number])([at[0] - this.pos[0], at[1] - this.pos[1]], Math.hypot(at[0] - this.pos[0], at[1] - this.pos[1]) || 1), 3) > Math.hypot(at[0] - this.pos[0], at[1] - this.pos[1]) - 0.15, g = seen ? groups : [], text = g.map(q => `${q.name}${this.v.lamps.isOn(q.keys) ? 'nı kapat' : 'nı aç'}`.replace('ışıknı', 'ışığı')).join('|');
+    this.keysNear = g.map(q => q.keys); if (text === this.shown) return; this.shown = text; box.hidden = !text;
+    box.replaceChildren(...(text ? text.split('|') : []).map((t, i) => { const b = document.createElement('button'), k = document.createElement('kbd'); k.textContent = 'FG'[i]; b.append(k, t); b.onclick = () => { b.blur(); this.press(i); }; return b; }));
+  }
+  private press(i: number) { const k = this.keysNear[i]; if (!k) return; this.v.light(k); this.switches(); }
   get on() { return this.raf !== 0; }
   toggleView() { this.first = !this.first; }
   private jump() { if (this.z <= ground(this.solid, this.pos, this.z) + 1e-3 && this.vz <= 0) this.vz = JUMP; }
@@ -98,7 +106,7 @@ export class Walker {
     this.stop(); this.list = list; this.solid = building(list); this.cur = Math.min(this.cur, list.length - 1);
     this.v.indoor(true); this.v.scene.add(this.av.root);
     if (fresh) { this.home = this.spawn(Math.max(0, list.findIndex(f => f.z >= 0))); this.reset(); } else this.go(this.pos, this.z);
-    this.storey(true);
+    this.storey(true); this.shown = '-';
     this.last = performance.now(); this.v.swing(() => 0, 1);
     const loop = (t: number) => { this.raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t; if (!document.hidden) this.step(dt); };
     this.raf = requestAnimationFrame(loop);
@@ -147,7 +155,7 @@ export class Walker {
     this.av.root.position.set(x, this.z, -y); this.av.root.rotation.y = this.face; this.av.pose(Math.min(real, this.speed), this.z - floor, dt);
     this.v.swing(l => { const m = [l.at[0] + Math.cos(l.shut) * l.w / 2, l.at[1] + Math.sin(l.shut) * l.w / 2]; return Math.hypot(m[0] - x, m[1] - y) < 1.5 && Math.abs(l.z - this.z) < 1.2 ? 1 : 0; }, dt * 2.6);
     this.camera(dt); this.v.render();
-    this.tick += dt; if (this.tick > 0.1) { this.tick = 0; this.info(); }
+    this.tick += dt; if (this.tick > 0.1) { this.tick = 0; this.info(); this.switches(); this.v.lamps.focus(this.pos); }
     this.marker();
   }
   private camera(dt: number) {
