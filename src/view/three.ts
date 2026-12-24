@@ -5,6 +5,8 @@ import { frame, heights } from '../model/stairs.ts';
 import { SLAB, type Storey } from '../model/storeys.ts';
 import { clip, facing, facingEnd, finishes, floorFor, isFloor, isWall, locator, OUT } from '../model/finish.ts';
 import { finishMat } from './finish.ts';
+import { outline, type Item } from '../model/furniture.ts';
+import { hitItem } from '../model/place.ts';
 import { furnishMesh, FMATS, type FMat } from './furnish.ts';
 import type { Pt } from '../scene/geom.ts';
 
@@ -23,6 +25,22 @@ class Mesh3 {
 }
 type Mat = 'wall' | 'cut' | 'floor' | 'glass' | 'frame' | 'door' | 'column' | 'stair' | 'rail' | 'ceil' | FMat;
 
+/** Taban çokgeninin (saat yönünün tersine) h0-h1 arası prizması. */
+function prismInto(side: Mesh3, top: Mesh3, v3: (p: Pt, h: number) => number[], p: Pt[], h0: number, h1: number) {
+  if (h1 - h0 < 0.005) return;
+  for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; side.quad(v3(a, h0), v3(b, h0), v3(b, h1), v3(a, h1)); }
+  const c = T.ShapeUtils.triangulateShape(p.map(q => new T.Vector2(q[0], q[1])), []);
+  for (const [i, j, k] of c) { top.tri(v3(p[i], h1), v3(p[j], h1), v3(p[k], h1)); if (h0 > 0.01) side.tri(v3(p[i], h0), v3(p[k], h0), v3(p[j], h0)); }
+}
+export const furnitureMats = () => Object.fromEntries(Object.entries(FMATS).map(([k, [c, r]]) => [k, new T.MeshStandardMaterial({ color: c, roughness: r })])) as Record<FMat, T.MeshStandardMaterial>;
+/** Tek eşyanın modeli, kendi planının ekseninde. */
+export function itemGroup(it: Item, mats: Record<FMat, T.Material> | T.Material, shade = true): T.Group {
+  const by = new Map<FMat, Mesh3>(), to = (m: FMat) => { let q = by.get(m); if (!q) by.set(m, q = new Mesh3()); return q; }, v3 = ([x, y]: Pt, h: number) => [x, h, -y], g = new T.Group();
+  furnishMesh(it, (p, h0, h1, side, top) => prismInto(to(side), to(top), v3, p, h0, h1));
+  for (const [k, b] of by) if (b.pos.length) { const o = new T.Mesh(b.geometry(), mats instanceof T.Material ? mats : mats[k]); o.castShadow = o.receiveShadow = shade; g.add(o); }
+  return g;
+}
+
 /** Kapı kanadı: menteşe noktası, kapalı ve açık yönü (plan açısı, radyan), eni ve boyu. */
 export interface Leaf { at: Pt; z: number; shut: number; open: number; w: number; h: number }
 
@@ -34,13 +52,7 @@ export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; floors:
   for (const k of ['wall', 'cut', 'floor', 'glass', 'frame', 'door', 'column', 'stair', 'rail', 'ceil', ...Object.keys(FMATS)] as Mat[]) out[k] = new Mesh3();
   let dx = 0, dy = 0, z = 0;
   const v3 = ([x, y]: Pt, h: number) => [x + dx, h + z, -y - dy];
-  /** Taban çokgeninin (saat yönünün tersine) h0-h1 arası prizması. */
-  const prism = (p: Pt[], h0: number, h1: number, side: Mat, top: Mat) => {
-    if (h1 - h0 < 0.005) return;
-    for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; out[side].quad(v3(a, h0), v3(b, h0), v3(b, h1), v3(a, h1)); }
-    const c = T.ShapeUtils.triangulateShape(p.map(q => new T.Vector2(q[0], q[1])), []);
-    for (const [i, j, k] of c) { out[top].tri(v3(p[i], h1), v3(p[j], h1), v3(p[k], h1)); if (h0 > 0.01) out[side].tri(v3(p[i], h0), v3(p[k], h0), v3(p[j], h0)); }
-  };
+  const prism = (p: Pt[], h0: number, h1: number, side: Mat, top: Mat) => prismInto(out[side], out[top], v3, p, h0, h1);
   const at = (w: Wall) => {
     const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, dx = (w.b[0] - w.a[0]) / l, dy = (w.b[1] - w.a[1]) / l;
     return { l, p: (s: number, n: number): Pt => [w.a[0] + dx * s - dy * n, w.a[1] + dy * s + dx * n] };
@@ -152,21 +164,60 @@ export class View3 {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
     host.prepend(this.r.domElement);
     const mat = (color: number, o: Partial<T.MeshStandardMaterialParameters> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.9, ...o });
-    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), stair: mat(0xe2ddd2), rail: mat(0x3a4150, { roughness: 0.5 }), ceil: mat(0xfbfaf7, { roughness: 1, side: T.DoubleSide }), ...Object.fromEntries(Object.entries(FMATS).map(([k, [c, r]]) => [k, mat(c, { roughness: r })])) as Record<FMat, T.MeshStandardMaterial> };
+    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), stair: mat(0xe2ddd2), rail: mat(0x3a4150, { roughness: 0.5 }), ceil: mat(0xfbfaf7, { roughness: 1, side: T.DoubleSide }), ...furnitureMats() };
     this.scene.add(this.sky, this.sun, this.sun.target, this.fill, this.group); this.fill.position.set(0.8, 0.5, 0.35);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.03;
     this.ground = new T.Mesh(new T.CircleGeometry(1, 64), mat(0xffffff)); this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -0.03; this.ground.receiveShadow = true; this.scene.add(this.ground);
     this.ctl = new OrbitControls(this.cam, this.r.domElement);
     this.ctl.maxPolarAngle = Math.PI / 2 - 0.02; this.ctl.zoomToCursor = true; this.ctl.addEventListener('change', () => { if (!this.walking) this.draw(); });
-    let from: { x: number; y: number; id: number } | null = null; const el = this.r.domElement;
-    el.addEventListener('pointerdown', e => { from = e.isPrimary && e.button === 0 && !this.walking ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; });
-    el.addEventListener('pointerup', e => { if (from?.id === e.pointerId && !this.walking && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5) this.pick(e.clientX, e.clientY); from = null; });
+    // Yakalama aşamasında dinlenir: eşya taşınırken kamera dönmez.
+    let from: { x: number; y: number; id: number } | null = null, held = -1; const el = this.r.domElement, mine = (e: PointerEvent) => e.target === el && !this.walking;
+    host.addEventListener('pointerdown', e => {
+      if (!mine(e)) return; from = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+      if (from && this.input.grab(e.clientX, e.clientY)) { held = e.pointerId; el.setPointerCapture(held); e.stopPropagation(); }
+    }, true);
+    host.addEventListener('pointermove', e => { if (e.pointerId === held) { e.stopPropagation(); this.input.drag(e.clientX, e.clientY); } else if (mine(e) && !e.buttons) this.input.hover(e.clientX, e.clientY); }, true);
+    host.addEventListener('pointerup', e => {
+      if (e.pointerId === held) { held = -1; from = null; e.stopPropagation(); this.input.drop(); return; }
+      if (mine(e) && from?.id === e.pointerId && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5 && !this.input.click(e.clientX, e.clientY)) this.pick(e.clientX, e.clientY); from = null;
+    }, true);
+    host.addEventListener('pointercancel', e => { if (e.pointerId === held) { held = -1; this.input.drop(); } from = null; }, true);
     new ResizeObserver(() => this.size()).observe(host);
   }
-  /** Tıklanan zeminin ya da duvar yüzünün odası. Eşya ve camın arkası da seçilir. */
+  /** Eşya yerleştirme bu olayları dinler; true dönerse dokunuş tüketilmiştir. */
+  input = { grab: (_x: number, _y: number): boolean => false, drag: (_x: number, _y: number) => {}, drop: () => {}, hover: (_x: number, _y: number) => {}, click: (_x: number, _y: number): boolean => false };
+  private ray(cx: number, cy: number): T.Raycaster { const r = this.r.domElement.getBoundingClientRect(), ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam); return ray; }
+  /** Ekrandaki noktanın üst kat zeminindeki yeri, plan ekseninde. Odanın içine bakan duvar yüzü gösterildiyse o duvarın dibi; öndeki dış duvar yok sayılır. */
+  floorAt(cx: number, cy: number): Pt | null {
+    const f = this.list.at(-1), ray = this.ray(cx, cy), { origin: o, direction: d } = ray.ray; if (!f) return null;
+    const t = d.y < -0.02 ? (f.z - o.y) / d.y : Infinity, where = locator(f.floor);
+    for (const h of ray.intersectObjects(this.surfaces, false)) {
+      if (h.distance >= t - 1e-3 || h.point.y < f.z) break; const n = h.face!.normal; if (Math.abs(n.y) > 0.5) continue;
+      const p: Pt = [h.point.x + n.x * 0.1 - f.at[0], -h.point.z - n.z * 0.1 - f.at[1]]; if (where(p) >= 0) return p;
+    }
+    return t > 0 && t < Infinity ? [o.x + d.x * t - f.at[0], -o.z - d.z * t - f.at[1]] : null;
+  }
+  /** Üst kattaki eşyanın sırası; yoksa ya da önünde duvar varsa -1. */
+  itemAt(cx: number, cy: number): number {
+    const f = this.list.at(-1), ray = this.ray(cx, cy), { origin: o, direction: d } = ray.ray; if (!f) return -1;
+    let best = (ray.intersectObjects(this.surfaces, false)[0]?.distance ?? Infinity) + 0.02, i = -1;
+    (f.model.items ?? []).forEach((q, k) => { const t = hitItem(q, [o.x - f.at[0], -o.z - f.at[1], o.y - f.z], [d.x, -d.z, d.y]); if (t < best) { best = t; i = k; } });
+    return i;
+  }
+  private extra = new T.Group(); private rim = new T.Group(); private ok = new T.MeshStandardMaterial({ color: 0x3f7bff, transparent: true, opacity: 0.75, roughness: 0.8 }); private bad = new T.MeshStandardMaterial({ color: 0xe3342f, transparent: true, opacity: 0.75, roughness: 0.8 }); private line = new T.LineBasicMaterial({ color: 0x1b5cff, depthTest: false });
+  private put(g: T.Group, o: T.Object3D | null) { g.traverse(q => { if (q instanceof T.Mesh || q instanceof T.LineSegments) (q.geometry as T.BufferGeometry).dispose(); }); g.clear(); const f = this.list.at(-1); if (o && f) { g.position.set(f.at[0], f.z, -f.at[1]); g.add(o); } if (!g.parent) this.scene.add(g); this.draw(); }
+  /** Elde tutulan eşya; bad: sorunlu yer. */
+  ghost(it: Item | null, bad = false) { this.put(this.extra, it && itemGroup(it, bad ? this.bad : this.ok, false)); }
+  /** Seçili eşyanın çerçevesi. */
+  outline(it: Item | null) {
+    if (!it) { if (this.rim.children.length) this.put(this.rim, null); return; }
+    const p = outline({ ...it, round: false }), pos: number[] = [], top = it.h + 0.03;
+    p.forEach((a, i) => { const b = p[(i + 1) % 4]; pos.push(a[0], 0.02, -a[1], b[0], 0.02, -b[1], a[0], top, -a[1], b[0], top, -b[1], a[0], 0.02, -a[1], a[0], top, -a[1]); });
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); const o = new T.LineSegments(g, this.line); o.renderOrder = 5; this.put(this.rim, o);
+  }
+  /** Tıklanan zeminin ya da duvar yüzünün odası. Camın arkası da seçilir. */
   private pick(cx: number, cy: number) {
-    const r = this.r.domElement.getBoundingClientRect(), ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
-    const hit = ray.intersectObjects(this.surfaces, false)[0]; if (!hit?.face) return;
+    const hit = this.ray(cx, cy).intersectObjects(this.surfaces, false)[0]; if (!hit?.face) return;
     const n = hit.face.normal, h = hit.point.y; let i = 0; this.list.forEach((f, k) => { if (f.z <= h + 0.02) i = k; });
     const f = this.list[i], side = Math.abs(n.y) < 0.5 ? 0.1 : 0, room = locator(f.floor)([hit.point.x + n.x * side - f.at[0], -hit.point.z - n.z * side - f.at[1]]);
     if (room !== -1) this.picked(f.plan, room);
@@ -248,7 +299,7 @@ export class View3 {
   /** Gezinti: tavan kapanır, kamera kumandası karaktere geçer. */
   indoor(on: boolean) {
     if (on && !this.walking) this.saved = { p: this.cam.position.clone(), near: this.cam.near, far: this.cam.far };
-    this.walking = on; this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
+    this.walking = on; this.extra.visible = this.rim.visible = !on; this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
     this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.fill.intensity = on ? 0.9 : 0; this.sun.intensity = on ? 1.9 : 2.2; this.sky.intensity = on ? 2.2 : 2.6;
     (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x8fa67c : this.groundColor);
     if (this.ceiling) { this.scene.remove(this.ceiling); this.ceiling.geometry.dispose(); this.ceiling = null; }

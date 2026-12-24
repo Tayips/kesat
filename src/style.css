@@ -40,12 +40,16 @@ aside h2{font:600 20px/1.1 "Barlow Semi Condensed",Arial,sans-serif;margin:14px 
 #list .off b{color:var(--soft)}
 #list button{border:0;background:none;color:var(--act);font-size:13px;font-weight:600;height:38px;padding:0 8px}
 #tags .on{background:#1b3f9c;color:#fff}
-#paint{position:absolute;right:16px;top:16px;width:296px;max-height:calc(100% - 100px);overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px;box-shadow:0 4px 18px #0a183633}
-#paint .head,#paint .foot{display:flex;gap:8px}#paint .head select{flex:1;height:44px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);padding:0 8px;font-weight:600}#paintClose{width:44px;height:44px;border:0;background:none;border-radius:6px;padding:10px}#paintClose svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;display:block}
-#paint h3{font:600 16px/1.2 Barlow,Arial,sans-serif;margin:14px 0 8px}#paint h3 span{font-weight:400;color:var(--soft)}
+.card{position:absolute;right:16px;top:16px;width:296px;max-height:calc(100% - 100px);overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:12px;box-shadow:0 4px 18px #0a183633}
+.card .head,.card .foot{display:flex;gap:8px}.card .head select{flex:1;height:44px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);padding:0 8px;font-weight:600}.card .x{width:44px;height:44px;border:0;background:none;border-radius:6px;padding:10px}.card .x svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;display:block}
+.card h3{font:600 16px/1.2 Barlow,Arial,sans-serif;margin:14px 0 8px}.card h3 span{font-weight:400;color:var(--soft)}
 .sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px}.sw button{aspect-ratio:1;border:1px solid light-dark(#14213d40,#ffffff50);border-radius:7px;padding:0}.sw [aria-pressed=true]{outline:3px solid var(--act);outline-offset:2px}
 #paintCustom{display:flex;align-items:center;justify-content:space-between;margin:12px 0;font-size:15px}#paintCustom input{width:64px;height:40px;padding:3px;border:1px solid var(--rule);border-radius:6px;background:none;cursor:pointer}#paintCustom.on input{outline:3px solid var(--act);outline-offset:2px}
-#paint .foot button{flex:1 1 auto;min-height:40px;border:1px solid var(--rule);background:none;border-radius:6px;font-size:14px}#paint button:hover:not(.sw *){background:var(--hover)}#paint .foot :disabled{opacity:.4;cursor:default}#paint p{margin:10px 0 0;font-size:14px;color:var(--soft)}
+.card .foot button{flex:1 1 auto;min-height:40px;border:1px solid var(--rule);background:none;border-radius:6px;font-size:14px}.card button:hover:not(.sw *){background:var(--hover)}.card .foot :disabled{opacity:.4;cursor:default}.card p{margin:10px 0 0;font-size:14px;color:var(--soft)}
+.card h2{flex:1;margin:0;align-self:center;font:600 20px/1.1 "Barlow Semi Condensed",Arial,sans-serif}
+.goods{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.goods button{border:1px solid var(--rule);background:none;border-radius:7px;padding:4px 4px 6px;font-size:13px;line-height:1.15;display:grid;justify-items:center;align-content:start;gap:2px;overflow-wrap:anywhere}.goods img{width:64px;height:64px}.card .goods [aria-pressed=true]{background:var(--hover);outline:3px solid var(--act)}
+#goodsBody>label{display:flex;align-items:center;justify-content:space-between;margin:8px 0;font-size:15px}#goodsBody input,#goodsBody select{height:40px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);padding:0 8px}#goodsBody input{width:84px}#goodsBody select{width:170px}#goodsBody .foot{margin-top:8px}
+#goodsBody .del{background:var(--red)!important;border-color:var(--red)!important;color:#fff;font-weight:600}#goodsBody .wide{width:100%;min-height:40px;margin-top:8px;border:1px solid var(--rule);background:none;border-radius:6px;font-size:14px}.card p.warn{background:#ffe9b8;color:#4a3200;border-radius:6px;padding:8px 10px;font-size:15px}
 #hud{position:absolute;inset:0;pointer-events:none;touch-action:none}#hud>*{position:absolute;margin:0}
 #where{left:16px;top:16px;background:#fffffff0;color:#14213d;border-radius:8px;padding:8px 14px;box-shadow:0 2px 10px #0a183640}#where b{display:block;font:600 20px/1.2 "Barlow Semi Condensed",Arial,sans-serif}#gap{font-size:15px;font-variant-numeric:tabular-nums}#gap.bad{color:#c4201b;font-weight:600}
 #map{position:absolute;inset:auto;right:16px;top:16px;width:216px;height:180px;background:#dfe7f8e6;border-radius:8px;box-shadow:0 2px 10px #0a183640;pointer-events:auto;cursor:pointer}
@@ -67,12 +71,12 @@ aside h2{font:600 20px/1.1 "Barlow Semi Condensed",Arial,sans-serif;margin:14px 
 #busy i{width:180px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--rule) 40%,var(--act) 50%,var(--rule) 60%) 0/300% 100%;animation:go 1.2s linear infinite}@keyframes go{from{background-position:100%}to{background-position:0}}
 #error p{max-width:46ch;margin:0}#error button{height:44px;padding:0 20px;border-radius:6px;border:0;background:var(--bar);color:#fff}
 #drop{position:fixed;inset:12px;display:grid;place-content:center;border:3px dashed #fff;border-radius:14px;background:#1b3f9ce6;color:#fff;font:600 32px "Barlow Semi Condensed",Arial,sans-serif;pointer-events:none}
-@media(min-width:821px){.shut aside{display:none}}
+@media(min-width:821px){.shut aside,.carded #model{display:none}}
 @media(max-width:820px){header{padding:8px 12px;gap:8px}header select{width:128px}
 aside{width:auto;height:50%;border-left:0;border-top:1px solid var(--rule);display:none}body.sheet aside{display:flex}main{flex-direction:column}
 .tools button{min-width:0;padding:4px 7px}#note{display:none}}
 @media(max-width:1000px){#name{display:none}header{justify-content:space-between}}
 @media(max-width:600px){header strong,.pick{display:none}#modes button{min-width:0;padding:0 11px}}
-@media(max-width:600px){#paint{left:8px;right:8px;top:auto;bottom:84px;width:auto;max-height:46%}#paint p{display:none}}
+@media(max-width:600px){.card{left:8px;right:8px;top:auto;bottom:84px;width:auto;max-height:46%}.card p:not(.warn){display:none}.goods{grid-template-columns:repeat(4,1fr)}}
 @media(max-width:480px){#name{display:none}header{justify-content:space-between}.tools button{font-size:0;width:46px;height:46px}#pos{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}}
 @media(prefers-reduced-motion:reduce){#busy i{animation:none}}

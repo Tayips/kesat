@@ -52,6 +52,15 @@ describe('villa', () => {
   });
 });
 
+it('müstakil ev: koridordan merdivenle üst koridora çıkılır, geri inilir', () => {
+  const v = load('ornek_mustakil_ev'), i = v.list.findIndex(p => levelOf(p.name) === 0), j = v.list.findIndex(p => levelOf(p.name) === 1), z = v.part(i), f = v.part(j), at = align(z, f);
+  expect([z.stairs!.length, f.stairs!.length]).toEqual([1, 1]); expect(z.stairs![0].arrow).toBe(true);
+  const b = build([{ plan: i, name: '', level: 0, model: z, floor: rooms(z, v.labels), at: [0, 0] }, { plan: j, name: '', level: 1, model: f, floor: rooms(f, v.labels), at }]), S = building(b), [a, e] = [b[0].up[0].flights[0].a, b[0].up[0].flights[0].b];
+  const go: Pt[] = [[a[0] - 0.5, a[1]], a, e, [e[0] + 0.45, e[1]], [e[0] + 0.45, e[1] + 1.15]], top = tour(S, [a[0] - 0.5, a[1] + 1.15], 0, go);
+  expect(top.z).toBeCloseTo(2.8, 2); expect(Math.hypot(top.p[0] - go[4][0], top.p[1] - go[4][1])).toBeLessThan(0.1);
+  const low = tour(S, top.p, top.z, [...go.slice(0, 4).reverse(), [a[0] - 0.5, a[1] + 1.15]]); expect(low.z).toBeCloseTo(0, 2); expect(low.p[1]).toBeCloseTo(a[1] + 1.15, 1);
+});
+
 it('bodrum, L merdiven ve oksuz plan', () => {
   const wall = (a: Pt, b: Pt) => ({ a, b, t: 0.2, openings: [] }), room = (): Model => ({ height: 3, single: false, columns: [], walls: [wall([0, 0], [8, 0]), wall([8, 0], [8, 6]), wall([8, 6], [0, 6]), wall([0, 6], [0, 0])] });
   const L: Stair = { arrow: false, flights: [{ a: [2, 1.6], b: [4.4, 1.6], w: 1, n: 8 }, { a: [4.9, 2.1], b: [4.9, 4.5], w: 1, n: 8 }], pads: [[[4.4, 1.1], [5.4, 1.1], [5.4, 2.1], [4.4, 2.1]]] };

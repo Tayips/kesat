@@ -7,7 +7,7 @@ export interface Room { name: string; area: number; at: Pt }
 /** Zemin dikdörtgeni: x0 y0 x1 y1 ve ait olduğu oda (-1: duvar altı). */
 export interface Floor { rooms: Room[]; rects: [number, number, number, number, number][] }
 
-const ROOM = /(^|[^\p{L}])(SALON|ODA|ODASI|MUTFAK|BANYO|WC|TUVALET|DU[ŞS]|KOR[İI]DOR|HOL|ANTRE|BALKON|TERAS|GARAJ|K[İI]LER|DEPO|G[İI]R[İI][ŞS]|ROOM|KITCHEN|BATH|HALL)([^\p{L}]|$)/iu;
+const ROOM = /(^|[^\p{L}])(SALON|ODA|ODASI|MUTFAK|BANYO|WC|TUVALET|DU[ŞS]|KOR[İI]DOR|HOL|ANTRE|BALKON|TERAS|GARAJ|K[İI]LER|DEPO|G[İI]R[İI][ŞS]|ROOM|KITCHEN|BATH|HALL|MERD[İI]VEN)([^\p{L}]|$)/iu;
 
 /** Planı ince bir ızgaraya döker: dışarıdan erişilemeyen her yer binanın içi, duvarların ayırdığı her bölge bir odadır. */
 export function rooms(m: Model, labels: Label[]): Floor {

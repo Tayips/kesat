@@ -8,8 +8,8 @@ import type { Model } from './detect.ts';
 import { ray, solids } from './solid.ts';
 
 export type Furn = 'bed' | 'sofa' | 'armchair' | 'chair' | 'table' | 'coffee' | 'desk' | 'wardrobe' | 'shelf' | 'dresser' | 'nightstand' | 'tv' | 'counter' | 'sink' | 'stove' | 'fridge' | 'washer' | 'toilet' | 'bidet' | 'basin' | 'bath' | 'shower' | 'car' | 'plant' | 'other';
-/** at: merkez. a: ön yönün plan açısı (radyan). w: ene, d: derinliğe, metre. h: üst kot. */
-export interface Item { kind: Furn; at: Pt; a: number; w: number; d: number; h: number; round?: boolean; on?: boolean; marks?: Mark[] }
+/** own: kullanıcı ekledi. at: merkez. a: ön yönün plan açısı (radyan). w: ene, d: derinliğe, metre. h: üst kot. */
+export interface Item { kind: Furn; at: Pt; a: number; w: number; d: number; h: number; round?: boolean; on?: boolean; marks?: Mark[]; own?: boolean }
 /** Tezgâhın üstündeki göz ya da ocak: tezgâhın kendi ekseninde merkez ve ölçü. */
 export interface Mark { x: number; y: number; w: number; d: number; round: boolean }
 

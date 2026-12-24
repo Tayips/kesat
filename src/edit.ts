@@ -1,14 +1,15 @@
 import type { Scene } from './scene/build.ts';
 import { inside, type Pt } from './scene/geom.ts';
 import { along, corners, detect, guessRoles, opening, within, type Kind, type Model, type Opening, type Role, type Roles, type Wall } from './model/detect.ts';
-import { furnish, FURN, outline } from './model/furniture.ts';
+import { furnish, outline, type Item } from './model/furniture.ts';
+import { clash, fit } from './model/place.ts';
 import { center, findStairs, flip, footprint } from './model/stairs.ts';
 import { align, build, kotOf, levelOf, type Part, type Storey } from './model/storeys.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
 import { finishes, floorFor, locator, setFinish, type Finish } from './model/finish.ts';
 import type { View } from './view/view.ts';
 
-export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column';
+export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'item';
 interface Sel { type: 'wall' | 'opening' | 'column' | 'item' | 'stair'; i: number; o?: Opening }
 /** models: elle değiştirilen planlar. level: planın kullanıcı seçtiği katı (null: binaya dahil değil). nudge: hizaya elle eklenen kaydırma. */
 interface Place { level: Record<number, number | null>; nudge: Record<number, Pt>; facade?: string }
@@ -18,7 +19,7 @@ interface Drag { kind: 'a' | 'b' | 'opening'; wall: Wall; o?: Opening; grab: num
 
 const ROLE: [Role, string][] = [['wall', 'Duvar'], ['door', 'Kapı'], ['window', 'Pencere'], ['column', 'Kolon']];
 const COLOR = { wall: '#1b3f9c', door: '#c2560c', window: '#0a93b8', gap: '#7a6a00', column: '#5d6679', item: '#7d5ba6', stair: '#a8641f', sel: '#e3342f' };
-const HINT: Record<EditTool, string> = { select: '', wall: 'Duvarın başına, sonra sonuna tıklayın', door: 'Kapının ortası için duvara tıklayın', window: 'Pencerenin ortası için duvara tıklayın', column: 'Kolonun ortasına tıklayın' };
+const HINT: Record<EditTool, string> = { select: '', wall: 'Duvarın başına, sonra sonuna tıklayın', door: 'Kapının ortası için duvara tıklayın', window: 'Pencerenin ortası için duvara tıklayın', column: 'Kolonun ortasına tıklayın', item: 'Listeden bir eşya seçin' };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, text = '', props: Record<string, unknown> = {}): HTMLElementTagNameMap[K] => { const e = document.createElement(t); if (text) e.textContent = text; Object.assign(e, props); return e; };
 
@@ -34,6 +35,8 @@ export class Editor {
   private models: Record<number, Model> = {}; private place: Place = { level: {}, nudge: {} }; private high: Record<number, number> = {}; private hit = false;
   private raw = new Map<number, Model>(); private floors = new Map<number, Floor>(); private aligned = new Map<string, Pt>();
   private undoStack: string[] = []; private sel: Sel | null = null; private drag: Drag | null = null;
+  private haul: { i: number; grab: Pt; before: string; moved: boolean; lifted: boolean } | null = null;
+  /** Yerleştirilmek üzere seçilen eşya. */ template: Item | null = null; /** Seçim değişince çağrılır. */ selected: () => void = () => {};
   private start0: Pt | null = null; private hover: Pt | null = null;
 
   constructor(private view: View, private snap: (x: number, y: number, r: number) => Pt, private changed: (refit: boolean) => void, private hint: (s: string) => void) {}
@@ -75,11 +78,22 @@ export class Editor {
     const s = this.stack(), list = s.some(q => q.plan === this.plan) ? s : [{ plan: this.plan, level: 0, name: this.list[this.plan]?.name ?? '' }], at: Pt = [0, 0];
     return build(list.map((q, i): Part => {
       if (i) { const o = this.offset(list[i - 1].plan, q.plan), n = this.place.nudge[q.plan] ?? [0, 0]; at[0] += o[0] + n[0]; at[1] += o[1] + n[1]; }
-      const model = q.plan === this.plan ? this.model : this.get(q.plan); let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);
+      let model = q.plan === this.plan ? this.model : this.get(q.plan); const h = this.haul; if (h?.lifted && q.plan === this.plan) model = { ...model, items: model.items!.filter((_, j) => j !== h.i) }; let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);
       if (!floor) this.floors.set(q.plan, floor = rooms(model, this.labels));
       return { ...q, model: items ? model : { ...model, items: [] }, floor, at: [at[0], at[1]] };
     })).map(f => ({ ...f, facade: this.place.facade }));
   }
+  // --- eşya ---
+  /** Seçili eşyanın sırası, yoksa -1. */
+  get item(): number { return this.sel?.type === 'item' && this.model.items?.[this.sel.i] ? this.sel.i : -1; }
+  select(i: number) { if (i < 0 && this.sel?.type !== 'item') return; this.sel = i < 0 ? null : { type: 'item', i }; this.inspector(); this.view.draw(); }
+  fitted(t: Item, p: Pt) { return fit(this.model, t, p); }
+  add(it: Item) { this.remember(); (this.model.items ??= []).push(it); this.template = null; this.sel = { type: 'item', i: this.model.items.length - 1 }; if (this.tool === 'item') this.setTool('select'); this.sel = { type: 'item', i: this.model.items.length - 1 }; this.commit(false); }
+  change(i: number, q: Partial<Item>) { this.remember(); const it = this.model.items![i]; Object.assign(it, q); if (q.kind || q.w || q.d) it.marks = []; if (q.kind) delete it.on; Object.assign(it, fit(this.model, it, it.at, false)); this.commit(false); }
+  turn(i: number, by: number) { const it = this.model.items![i]; this.change(i, { a: it.a + by }); }
+  /** Seçili eşyayı 3B'de kaldırır; bırakınca up() yerine koyar. */
+  lift() { this.haul = { i: this.item, grab: [0, 0], before: this.state(), moved: true, lifted: true }; this.changed(false); }
+  carry(p: Pt) { const h = this.haul; if (!h) return; const it = this.model.items![h.i]; Object.assign(it, fit(this.model, it, p)); h.moved = true; }
   get facade() { return this.place.facade; }
   finishOf(room: number): Finish | undefined { return finishes(this.model, locator(this.floor)).get(room); }
   /** Seçili plandaki odaların zeminini ya da boyasını değiştirir. */
@@ -120,7 +134,7 @@ export class Editor {
   }
 
   setTool(t: EditTool) {
-    this.tool = t; this.start0 = null; this.hover = null; if (t !== 'select') this.sel = null;
+    this.tool = t; this.start0 = null; this.hover = null; if (t !== 'select') this.sel = null; if (t !== 'item') this.template = null;
     document.querySelectorAll<HTMLElement>('[data-edit]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.edit === t)));
     this.hint(HINT[t]); this.inspector(); this.view.draw();
   }
@@ -139,6 +153,7 @@ export class Editor {
   /** true: kaydırma yerine düzenleme başladı. */
   down(x: number, y: number, r: number): boolean {
     if (this.tool !== 'select' || !this.sel) return false;
+    if (this.item >= 0) { const it = this.model.items![this.item], p = this.m(this.view.toWorld(x, y)); if (!inside(outline(it), p[0], p[1])) return false; this.haul = { i: this.item, grab: [it.at[0] - p[0], it.at[1] - p[1]], before: this.state(), moved: false, lifted: false }; return true; }
     const w = this.model.walls[this.sel.i]; if ((this.sel.type !== 'wall' && this.sel.type !== 'opening') || !w) return false;
     const near = (p: Pt) => { const q = this.s(p); return Math.hypot(q[0] - x, q[1] - y) < r; };
     const p = this.m(this.view.toWorld(x, y)), before = this.state();
@@ -149,7 +164,8 @@ export class Editor {
     return true;
   }
   move(x: number, y: number, r: number, ortho: boolean) {
-    const g = this.drag;
+    const g = this.drag, h = this.haul;
+    if (h) { const p = this.m(this.view.toWorld(x, y)), at = this.model.items![h.i].at, q: Pt = [p[0] + h.grab[0], p[1] + h.grab[1]]; if (!h.moved && Math.hypot(q[0] - at[0], q[1] - at[1]) < this.tol(5)) return; this.carry(q); this.hint(clash(this.model, this.model.items![h.i], h.i) ?? ''); this.view.draw(); return; }
     if (!g) { if (this.tool !== 'select') { this.hover = this.at(x, y, r, ortho, this.start0); this.view.draw(); } return; }
     g.moved = true;
     if (g.kind === 'opening') { const q = along(g.wall, this.m(this.view.toWorld(x, y))); g.o!.s = Math.max(0, Math.min(q.l - g.o!.w, Math.round((q.s - g.grab) * 100) / 100)); }
@@ -161,6 +177,7 @@ export class Editor {
     this.view.draw();
   }
   up() {
+    const h = this.haul; if (h) { this.haul = null; this.hint(''); if (h.moved) { this.remember(h.before); this.commit(false); } return; }
     const g = this.drag; if (!g) return; this.drag = null;
     if (g.moved) { this.remember(g.before); this.commit(false); }
   }
@@ -197,6 +214,7 @@ export class Editor {
       this.model.walls.push({ a: this.start0, b: q, t: t.length ? t[t.length >> 1] : 0.15, openings: [] });
       this.start0 = q; this.commit(false); return;
     }
+    if (this.tool === 'item') { if (this.template) this.add(this.fitted(this.template, p)); return; }
     if (this.tool === 'column') { this.remember(); const h = 0.15; this.model.columns.push({ pts: [[p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]] }); this.commit(false); return; }
     const o = this.ghost(p, tol);
     if (!o) return this.hint('Önce bir duvarın üzerine gelin');
@@ -243,6 +261,7 @@ export class Editor {
     const dot = (p: Pt) => { const [x, y] = this.s(p); c.beginPath(); c.arc(x, y, 7, 0, 7); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = COLOR.sel; c.lineWidth = 3; c.stroke(); };
     if (this.sel?.type === 'wall') { const w = this.model.walls[this.sel.i]; dot(w.a); dot(w.b); }
     if (this.start0) { dot(this.start0); if (this.hover) { const [a, b] = [this.s(this.start0), this.s(this.hover)]; c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.strokeStyle = COLOR.sel; c.lineWidth = 3; c.stroke(); } }
+    if (this.hover && this.tool === 'item' && this.template) { const q = this.fitted(this.template, this.hover); shape(outline(q), clash(this.model, q) ? COLOR.sel + '60' : COLOR.item + '80', clash(this.model, q) ? COLOR.sel : COLOR.item, 2.5); }
     if (this.hover && (this.tool === 'door' || this.tool === 'window')) { const g = this.ghost(this.hover, this.tol(8)); if (g) shape(piece(this.model.walls[g.i], g.o.s, g.o.s + g.o.w, 0.06), '', COLOR.sel, 3); }
   }
 
@@ -275,19 +294,19 @@ export class Editor {
       add.onchange = () => this.role(r, [...this.roles[r], Number(add.value)]);
       row.append(add); return row;
     }));
-    $('reset').onclick = () => { this.remember(); const f = this.model.finish; delete this.models[this.plan]; this.model = this.get(this.plan); if (f) { this.model.finish = f; this.models[this.plan] = this.model; } this.sel = null; this.commit(true); };
+    $('reset').onclick = () => { this.remember(); const f = this.model.finish, own = (this.model.items ?? []).filter(q => q.own); delete this.models[this.plan]; this.model = this.get(this.plan); if (f || own.length) { if (f) this.model.finish = f; this.model.items!.push(...own); this.models[this.plan] = this.model; } this.sel = null; this.commit(true); };
     this.inspector();
   }
   private role(r: Role, ids: number[]) {
     this.remember();
     for (const [q] of ROLE) if (q !== r) this.roles[q] = this.roles[q].filter(i => !ids.includes(i));
-    this.roles[r] = ids; const at = this.list[this.plan]?.box; const kept = Object.values(this.models).flatMap(m => m.finish ?? []); this.models = {}; this.redetect();
-    this.list.forEach((p, i) => { const f = kept.filter(q => inPlan(p, q.at)); if (f.length) this.models[i] = { ...this.get(i), finish: f }; });
+    this.roles[r] = ids; const at = this.list[this.plan]?.box; const kept = Object.values(this.models).flatMap(m => m.finish ?? []), mine = Object.values(this.models).flatMap(m => (m.items ?? []).filter(q => q.own)); this.models = {}; this.redetect();
+    this.list.forEach((p, i) => { const f = kept.filter(q => inPlan(p, q.at)), g = mine.filter(q => inPlan(p, q.at)); if (f.length || g.length) { const m = this.get(i); this.models[i] = { ...m, finish: f, items: [...m.items ?? [], ...g] }; } });
     // Katmanlar değişince plan sırası değişebilir: aynı yerdeki planda kal.
     const mid: Pt = at ? [(at[0] + at[2]) / 2, (at[1] + at[3]) / 2] : [0, 0], j = at ? this.list.findIndex(p => inPlan(p, mid)) : -1; this.plan = j >= 0 ? j : this.first(); this.model = this.get(this.plan); this.sel = null; this.commit(true);
   }
   private inspector() {
-    const box = $('inspect'), s = this.sel; box.replaceChildren(); box.hidden = !s; if (!s) return;
+    const box = $('inspect'), s = this.sel; box.replaceChildren(); box.hidden = !s || s.type === 'item'; this.selected(); if (!s || s.type === 'item') return;
     const num = (name: string, get: () => number, set: (v: number) => void, min: number, max: number) => {
       const l = el('label', name), i = el('input', '', { type: 'number', value: String(Math.round(get() * 100)), min: String(min * 100), max: String(max * 100) });
       i.onchange = () => { const v = Number(i.value) / 100; if (!(v >= min && v <= max)) { i.value = String(Math.round(get() * 100)); return; } this.remember(); set(v); this.commit(false); };
@@ -299,13 +318,6 @@ export class Editor {
       const q = this.model.stairs![s.i]; box.append(el('h3', `Merdiven, ${q.flights.reduce((n, f) => n + f.n, 0)} basamak`));
       if (!q.arrow) box.append(el('p', 'Çizimde çıkış oku yok, yön varsayıldı.'));
       act('Çıkış yönünü çevir', () => { this.remember(); this.model.stairs![s.i] = { ...flip(q), arrow: true }; this.commit(false); });
-    }
-    else if (s.type === 'item') {
-      const q = this.model.items![s.i]; box.append(el('h3', FURN[q.kind].name));
-      const t = el('select', '', { ariaLabel: 'Tür' }); t.append(...Object.entries(FURN).map(([v, f]) => new Option(f.name, v))); t.value = q.kind;
-      t.onchange = () => { this.remember(); q.kind = t.value as typeof q.kind; q.h = FURN[q.kind].h; this.commit(false); }; box.append(t);
-      num('Yükseklik', () => q.h, v => { q.h = v; }, 0.05, 5);
-      act('Çeyrek tur döndür', () => { this.remember(); q.a += Math.PI / 2; [q.w, q.d] = [q.d, q.w]; if (q.marks) q.marks = []; this.commit(false); });
     }
     else {
       const w = this.model.walls[s.i], l = along(w, w.a).l;

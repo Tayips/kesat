@@ -4,10 +4,15 @@ import type { View3 } from './view/three.ts';
 import type { Pt } from './scene/geom.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+/** Açık kartın örttüğü yer kadar modeli kaydırır. */
+export function coverBy(v: View3 | null) {
+  const card = [$('paint'), $('goods')].find(c => !c.hidden); document.body.classList.toggle('carded', !!card);
+  if (!card) v?.cover(0, 0); else if (matchMedia('(max-width: 600px)').matches) v?.cover(0, card.offsetHeight + 8); else v?.cover(card.offsetWidth + 16, 0);
+}
 /** 3B'de seçili odanın zemin ve duvar seçenekleri. Seçim odanın içindeki bir noktayla tutulur. */
 export class Palette {
   private open = false; private sel: Pt | 'out' | null = null; private swatch: ((id: string) => string) | null = null;
-  constructor(private editor: Editor, private v3: () => View3 | null, private pickPlan: (plan: number) => void) {
+  constructor(private editor: Editor, private v3: () => View3 | null, private pickPlan: (plan: number) => void, private began: () => void) {
     $('paintClose').onclick = () => this.show(false);
     $('paintBtn').onclick = () => this.show(!this.open);
     $<HTMLSelectElement>('paintRoom').onchange = e => this.select(Number((e.target as HTMLSelectElement).value));
@@ -19,9 +24,9 @@ export class Palette {
   private select(room: number) { this.sel = room === OUT ? 'out' : pointIn(this.editor.floor, room); this.sync(true); }
   private biggest() { const R = this.editor.floor.rooms; return R.reduce((b, r, i) => (b < 0 || r.area > R[b].area ? i : b), -1); }
   /** 3B'de bir odaya ya da cepheye tıklandı. */
-  pick(plan: number, room: number) { this.open = true; if (room >= 0 && plan !== this.editor.plan) this.pickPlan(plan); this.select(room); }
+  pick(plan: number, room: number) { this.began(); this.open = true; if (room >= 0 && plan !== this.editor.plan) this.pickPlan(plan); this.select(room); }
   show(on: boolean) {
-    const v = this.v3(), top = v?.top ?? -1; this.open = on;
+    const v = this.v3(), top = v?.top ?? -1; if (on) this.began(); this.open = on;
     // Düğmeyle açılınca ekranda görünen katın odaları gelir.
     if (on && this.sel !== 'out' && top !== this.editor.plan && this.editor.stack().some(q => q.plan === top)) { this.sel = null; this.pickPlan(top); }
     this.sync(true); }
@@ -30,7 +35,7 @@ export class Palette {
   /** Kartı seçili odaya göre yeniler. */
   sync(on: boolean) {
     const card = $('paint'), v = this.v3(); card.hidden = !on || !this.open; $('paintBtn').setAttribute('aria-pressed', String(this.open));
-    if (card.hidden) { v?.mark(-1); v?.cover(0, 0); return; }
+    if (card.hidden) { v?.mark(-1); coverBy(v); return; }
     if (!this.swatch) { void import('./view/finish.ts').then(m => { this.swatch = m.swatch; this.sync(on); }); return; }
     let r = this.room();
     // Kat değişince ya da duvar silinince oda kaybolabilir: en büyüğüne geç.
@@ -46,6 +51,6 @@ export class Palette {
     fill('paintWall', WALLS, w, id => this.wall(id)); $('wallName').textContent = known ? known[1] : 'Özel renk';
     if (w[0] === '#') $<HTMLInputElement>('paintColor').value = w; $('paintCustom').classList.toggle('on', !known);
     $<HTMLButtonElement>('paintUndo').disabled = !e.canUndo;
-    if (matchMedia('(max-width: 600px)').matches) v?.cover(0, card.offsetHeight + 8); else v?.cover(card.offsetWidth + 16, 0);
+    coverBy(v);
   }
 }

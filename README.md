@@ -5,6 +5,7 @@
 - DWG ve DXF planlarını açar, katmanları yönetir, mesafe ve alan ölçer.
 - 2B planı 3B modele çevirir: duvar, kapı, pencere ve mobilyaları kendisi bulur, elle düzeltmeye izin verir.
 - Kat planlarını üst üste dizer, merdivenleri bulur; katlar arasında yürüyerek çıkılır.
+- Listeden mobilya ekletir; eşyalar duvara yaslanır, sürüklenir, döndürülür.
 - Oda oda zemin malzemesi, duvar boyası ve dış cephe rengi seçtirir.
 - Planın içinde üçüncü şahıs karakterle gezdirir. Bilgisayarda klavye ve fareyle, telefonda dokunarak kullanılır.
 
@@ -25,6 +26,7 @@ npm run build   # dist/ klasörüne yayın sürümü
 - `src/model/furniture.ts` bloklardan mobilya tanıma; `src/view/furnish.ts` 3B mobilya modelleri.
 - `src/model/stairs.ts` merdiven tanıma; `src/model/storeys.ts` kat sırası, hizası ve merdiven boşlukları.
 - `src/model/finish.ts` oda malzemeleri; `src/view/finish.ts` dokular; `src/paint.ts` seçim kartı.
+- `src/model/place.ts` eşya listesi ve yerleştirme; `src/goods.ts` eşya kartı.
 - `src/model/solid.ts` çarpışma; `src/view/walk.ts` avatar, kamera ve kumanda.
 - Henüz gösterilmeyenler: pafta (layout) sekmeleri, REGION, 3DSOLID, MLINE, TOLERANCE, dış referanslar (XREF), resimler.
 
