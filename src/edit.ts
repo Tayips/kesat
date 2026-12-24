@@ -5,12 +5,13 @@ import { furnish, FURN, outline } from './model/furniture.ts';
 import { center, findStairs, flip, footprint } from './model/stairs.ts';
 import { align, build, kotOf, levelOf, type Part, type Storey } from './model/storeys.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
+import { finishes, floorFor, locator, setFinish, type Finish } from './model/finish.ts';
 import type { View } from './view/view.ts';
 
 export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column';
 interface Sel { type: 'wall' | 'opening' | 'column' | 'item' | 'stair'; i: number; o?: Opening }
 /** models: elle değiştirilen planlar. level: planın kullanıcı seçtiği katı (null: binaya dahil değil). nudge: hizaya elle eklenen kaydırma. */
-interface Place { level: Record<number, number | null>; nudge: Record<number, Pt> }
+interface Place { level: Record<number, number | null>; nudge: Record<number, Pt>; facade?: string }
 interface Saved { roles: Record<Role, string[]>; plan: number; model?: Model; models?: Record<number, Model>; place?: Place }
 interface State { models: Record<number, Model>; roles: Roles; plan: number; place: Place }
 interface Drag { kind: 'a' | 'b' | 'opening'; wall: Wall; o?: Opening; grab: number; before: string; moved: boolean }
@@ -77,8 +78,19 @@ export class Editor {
       const model = q.plan === this.plan ? this.model : this.get(q.plan); let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);
       if (!floor) this.floors.set(q.plan, floor = rooms(model, this.labels));
       return { ...q, model: items ? model : { ...model, items: [] }, floor, at: [at[0], at[1]] };
-    }));
+    })).map(f => ({ ...f, facade: this.place.facade }));
   }
+  get facade() { return this.place.facade; }
+  finishOf(room: number): Finish | undefined { return finishes(this.model, locator(this.floor)).get(room); }
+  /** Seçili plandaki odaların zeminini ya da boyasını değiştirir. */
+  finish(rooms: number[], what: 'floor' | 'wall', id: string | null) { this.remember(); setFinish(this.model, this.floor, rooms, what, id); this.commit(false); }
+  /** Odanın zemin ve boyasını aynı plandaki bütün odalara verir. */
+  finishAll(room: number) {
+    this.remember(); const f = this.finishOf(room), all = this.floor.rooms.map((_, i) => i);
+    setFinish(this.model, this.floor, all, 'floor', f?.floor ?? floorFor(this.floor.rooms[room].name)); setFinish(this.model, this.floor, all, 'wall', f?.wall ?? null); this.commit(false);
+  }
+  paintFacade(id: string | null) { this.remember(); if (id) this.place.facade = id; else delete this.place.facade; this.commit(false); }
+  get canUndo() { return this.undoStack.length > 0; }
   setPlan(i: number) { if (i === this.plan) return; this.floors.set(this.plan, this.floor); this.plan = i; this.model = this.get(i); this.sel = null; this.commit(true); }
   private extract(i: number): Model {
     const old = this.raw.get(i); if (old) return old;
@@ -263,13 +275,14 @@ export class Editor {
       add.onchange = () => this.role(r, [...this.roles[r], Number(add.value)]);
       row.append(add); return row;
     }));
-    $('reset').onclick = () => { this.remember(); delete this.models[this.plan]; this.model = this.get(this.plan); this.sel = null; this.commit(true); };
+    $('reset').onclick = () => { this.remember(); const f = this.model.finish; delete this.models[this.plan]; this.model = this.get(this.plan); if (f) { this.model.finish = f; this.models[this.plan] = this.model; } this.sel = null; this.commit(true); };
     this.inspector();
   }
   private role(r: Role, ids: number[]) {
     this.remember();
     for (const [q] of ROLE) if (q !== r) this.roles[q] = this.roles[q].filter(i => !ids.includes(i));
-    this.roles[r] = ids; const at = this.list[this.plan]?.box; this.models = {}; this.redetect();
+    this.roles[r] = ids; const at = this.list[this.plan]?.box; const kept = Object.values(this.models).flatMap(m => m.finish ?? []); this.models = {}; this.redetect();
+    this.list.forEach((p, i) => { const f = kept.filter(q => inPlan(p, q.at)); if (f.length) this.models[i] = { ...this.get(i), finish: f }; });
     // Katmanlar değişince plan sırası değişebilir: aynı yerdeki planda kal.
     const mid: Pt = at ? [(at[0] + at[2]) / 2, (at[1] + at[3]) / 2] : [0, 0], j = at ? this.list.findIndex(p => inPlan(p, mid)) : -1; this.plan = j >= 0 ? j : this.first(); this.model = this.get(this.plan); this.sel = null; this.commit(true);
   }

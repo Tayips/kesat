@@ -4,6 +4,7 @@ import { fmtArea, fmtLength, guessUnit, pathLength, polyArea, SnapIndex, UNITS }
 import { Editor, type EditTool } from './edit.ts';
 import { View, type Rgb } from './view/view.ts';
 import type { View3 } from './view/three.ts';
+import { Palette } from './paint.ts';
 import type { Walker } from './view/walk.ts';
 import type { Reply } from './process.ts';
 
@@ -24,7 +25,7 @@ const top = $<HTMLCanvasElement>('top'), hint = $('hint');
 type Tool = 'pan' | 'dist' | 'area';
 interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
 type Mode = 'view' | 'edit' | '3d' | 'walk';
-let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
+let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, palette: Palette, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
 let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
 let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
 
@@ -67,7 +68,7 @@ function show(name: string, s: Scene) {
   $('name').textContent = $('name').title = name;
   const skipped = Object.entries(s.skipped).map(([k, n]) => `${n} ${k}`).join(', ');
   $('note').textContent = $('note').title = [!known && 'Birim dosyada yazmıyor, tahmin edildi.', s.paper && 'Model alanı boş, pafta gösteriliyor.', s.truncated && 'Çizim çok büyük, bir bölümü gösteriliyor.', skipped && `Gösterilemeyen öğeler: ${skipped}`].filter(Boolean).join(' ');
-  ready3 = false; group = ''; upto = Infinity; dirty3 = 'fit'; view.load(s); list(); setTool('pan'); void setMode('view');
+  ready3 = false; palette.reset(); group = ''; upto = Infinity; dirty3 = 'fit'; view.load(s); list(); setTool('pan'); void setMode('view');
 }
 
 // Görünümler: Çizim, Düzenle (algılanan model planın üstünde), 3B
@@ -83,18 +84,18 @@ async function setMode(m: Mode) {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
   $('layers').hidden = m !== 'view'; $('model').hidden = m !== 'edit' && m !== '3d'; $('three').hidden = m !== '3d' && m !== 'walk'; $('hud').hidden = m !== 'walk';
   if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
-  view.draw(); levels();
+  view.draw(); levels(); palette.sync(false);
   if (m === '3d' || m === 'walk') {
     if (!v3 || !walker) {
       busy('3B motoru yükleniyor');
       try { const [{ View3 }, { Walker }] = await Promise.all([import('./view/three.ts'), import('./view/walk.ts')]);
-        v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0);
+        v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); v3.picked = (plan, room) => palette.pick(plan, room);
         walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help'), level: i => { cur = i; levels(); } }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
     if (mode !== '3d' && mode !== 'walk') return;
     load3();
     if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(editor.storeys(furn), fresh); fresh = false; }
-    else v3.back();
+    else { v3.back(); palette.sync(true); }
   }
 }
 let furn = true;
@@ -129,7 +130,7 @@ function modelChanged(refit: boolean) {
   // Aynı binanın katları arasında geçerken kamera yerinde kalır.
   const same = editor.stack().map(q => q.plan).join() + (editor.stack().some(q => q.plan === editor.plan) ? '' : '/' + editor.plan), move = refit && same !== group; group = same;
   dirty3 = move || dirty3 === 'fit' ? 'fit' : 'yes'; if (move && !keep) upto = Infinity;
-  if (mode === '3d') load3();
+  if (mode === '3d') { load3(); palette.sync(true); }
   levels();
   if (mode === 'edit' && refit) focusPlan();
 }
@@ -315,7 +316,7 @@ addEventListener('keydown', e => {
   if (k === 'k') return panel();
   if (k === 'e' && (mode === 'walk' || mode === '3d')) return toggleFurn();
   if (mode === 'walk') return;
-  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); return; }
+  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'escape') palette.show(false); return; }
   if (mode === 'edit') { if (k === 'escape') editor.cancel(); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
   if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
   else if (k === 'enter' && current) { e.preventDefault(); finish(); }
@@ -326,6 +327,7 @@ addEventListener('keydown', e => {
 try {
   view = new View($<HTMLCanvasElement>('gl'), top);
   editor = new Editor(view, (x, y, r) => pick(x, y, r, false).at, modelChanged, t => { hint.textContent = t; });
+  palette = new Palette(editor, () => v3, plan => { keep = true; editor.setPlan(plan); keep = false; });
   view.overlay = overlay; paintBg();
   sample.value = SAMPLES[2][0]; void openSample(SAMPLES[2][0]);
 } catch { fail('Tarayıcınız WebGL 2 desteklemiyor. Güncel bir Chrome, Edge, Firefox veya Safari deneyin.'); }

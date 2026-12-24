@@ -3,6 +3,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Wall } from '../model/detect.ts';
 import { frame, heights } from '../model/stairs.ts';
 import { SLAB, type Storey } from '../model/storeys.ts';
+import { clip, facing, facingEnd, finishes, floorFor, isFloor, isWall, locator, OUT } from '../model/finish.ts';
+import { finishMat } from './finish.ts';
 import { furnishMesh, FMATS, type FMat } from './furnish.ts';
 import type { Pt } from '../scene/geom.ts';
 
@@ -11,18 +13,25 @@ class Mesh3 {
   pos: number[] = [];
   tri(a: number[], b: number[], c: number[]) { this.pos.push(...a, ...b, ...c); }
   quad(a: number[], b: number[], c: number[], d: number[]) { this.tri(a, b, c); this.tri(a, c, d); }
+  /** Dokulu yüzeyler için koordinat metre cinsinden konumdan gelir; bitişik parçalarda desen kesilmez. */
+  mapped(): T.BufferGeometry {
+    const g = this.geometry(), p = this.pos, n = g.getAttribute('normal'), uv = new Float32Array(p.length / 3 * 2);
+    for (let i = 0; i < n.count; i++) { const x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2]; if (Math.abs(n.getY(i)) > 0.7) uv.set([x, -z], i * 2); else uv.set([x * n.getZ(i) - z * n.getX(i), y], i * 2); }
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2)); return g;
+  }
   geometry(): T.BufferGeometry { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3)); g.computeVertexNormals(); return g; }
 }
-type Mat = 'wall' | 'cut' | 'floor' | 'wet' | 'glass' | 'frame' | 'door' | 'column' | 'stair' | 'rail' | 'ceil' | FMat;
+type Mat = 'wall' | 'cut' | 'floor' | 'glass' | 'frame' | 'door' | 'column' | 'stair' | 'rail' | 'ceil' | FMat;
 
 /** Kapı kanadı: menteşe noktası, kapalı ve açık yönü (plan açısı, radyan), eni ve boyu. */
 export interface Leaf { at: Pt; z: number; shut: number; open: number; w: number; h: number }
 
 /** Katların ağları, bina eksenlerinde. Listedeki son katın üstü açıktır. */
-export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; leaves: Leaf[] } {
+export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; floors: Map<string, Mesh3>; walls: Map<string, Mesh3>; leaves: Leaf[] } {
+  const floors = new Map<string, Mesh3>(), walls = new Map<string, Mesh3>(), into = (m: Map<string, Mesh3>, id: string) => { let q = m.get(id); if (!q) m.set(id, q = new Mesh3()); return q; };
   const leaves: Leaf[] = [];
   const out = {} as Record<Mat, Mesh3>;
-  for (const k of ['wall', 'cut', 'floor', 'wet', 'glass', 'frame', 'door', 'column', 'stair', 'rail', 'ceil', ...Object.keys(FMATS)] as Mat[]) out[k] = new Mesh3();
+  for (const k of ['wall', 'cut', 'floor', 'glass', 'frame', 'door', 'column', 'stair', 'rail', 'ceil', ...Object.keys(FMATS)] as Mat[]) out[k] = new Mesh3();
   let dx = 0, dy = 0, z = 0;
   const v3 = ([x, y]: Pt, h: number) => [x + dx, h + z, -y - dy];
   /** Taban çokgeninin (saat yönünün tersine) h0-h1 arası prizması. */
@@ -38,6 +47,8 @@ export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; leaves:
   };
   for (const f of list) {
   const m = f.model, cap: Mat = f === list[list.length - 1] ? 'cut' : 'wall'; [dx, dy] = f.at; z = f.z;
+  const where = locator(f.floor), chosen = finishes(m, where), facade = isWall(f.facade) ? f.facade : '', painted = !!facade || [...chosen.values()].some(q => isWall(q.wall));
+  const paintOf = (room: number) => { const id = room === OUT ? facade : chosen.get(room)?.wall; return id && isWall(id) ? into(walls, id) : out.wall; };
   for (const w of m.walls) {
     const { l, p } = at(w), H = w.h ?? m.height, t = w.t / 2;
     const box = (s0: number, s1: number, n0: number, n1: number, h0: number, h1: number, side: Mat, top: Mat) => { if (s1 - s0 > 0.002) prism([p(s0, n0), p(s1, n0), p(s1, n1), p(s0, n1)], h0, h1, side, top); };
@@ -57,12 +68,20 @@ export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; leaves:
     edge.push([l, 0], [l, H], [0, H]);
     const clean = edge.filter((q, i) => { const z = edge[(i + 1) % edge.length]; return Math.hypot(q[0] - z[0], q[1] - z[1]) > 1e-6; });
     const flat = clean.concat(...holes), V = (q: Pt[]) => q.map(z => new T.Vector2(z[0], z[1]));
-    for (const [i, j, k] of T.ShapeUtils.triangulateShape(V(clean), holes.map(V))) {
-      const f = (q: Pt, n: number) => v3(p(q[0], n), q[1]);
-      out.wall.tri(f(flat[i], -t), f(flat[j], -t), f(flat[k], -t)); out.wall.tri(f(flat[i], t), f(flat[k], t), f(flat[j], t));
+    // Yüz tek boyaysa bölünmez; birden çok odaya bakıyorsa üçgenler oda sınırlarından kesilir.
+    const faces = ([-1, 1] as const).map(side => {
+      const list: { s0: number; s1: number; to: Mesh3 }[] = [];
+      if (painted) for (const q of facing(w, side, where)) { const to = paintOf(q.room), last = list.at(-1); if (last?.to === to) last.s1 = q.s1; else list.push({ s0: q.s0, s1: q.s1, to }); }
+      else list.push({ s0: 0, s1: l, to: out.wall });
+      return { n: side * t, list };
+    });
+    for (const [i, j, k] of T.ShapeUtils.triangulateShape(V(clean), holes.map(V))) for (const { n, list } of faces) for (const { s0, s1, to } of list) {
+      const tri = [flat[i], flat[j], flat[k]], c = (list.length > 1 ? clip(tri, s0, s1) : tri).map(q => v3(p(q[0], n), q[1]));
+      for (let e = 2; e < c.length; e++) if (n < 0) to.tri(c[0], c[e - 1], c[e]); else to.tri(c[0], c[e], c[e - 1]);
     }
     out[cap].quad(v3(p(0, -t), H), v3(p(l, -t), H), v3(p(l, t), H), v3(p(0, t), H));
-    out.wall.quad(v3(p(0, t), 0), v3(p(0, -t), 0), v3(p(0, -t), H), v3(p(0, t), H)); out.wall.quad(v3(p(l, -t), 0), v3(p(l, t), 0), v3(p(l, t), H), v3(p(l, -t), H));
+    const ends = ([0, 1] as const).map(e => (painted ? paintOf(facingEnd(w, e, where)) : out.wall));
+    ends[0].quad(v3(p(0, t), 0), v3(p(0, -t), 0), v3(p(0, -t), H), v3(p(0, t), H)); ends[1].quad(v3(p(l, -t), 0), v3(p(l, t), 0), v3(p(l, t), H), v3(p(l, -t), H));
     for (const { o, s0, s1, sill, head } of cuts) {
       out.wall.quad(v3(p(s0, -t), sill), v3(p(s0, t), sill), v3(p(s0, t), head), v3(p(s0, -t), head)); out.wall.quad(v3(p(s1, t), sill), v3(p(s1, -t), sill), v3(p(s1, -t), head), v3(p(s1, t), head));
       if (sill > E) out.wall.quad(v3(p(s0, -t), sill), v3(p(s1, -t), sill), v3(p(s1, t), sill), v3(p(s0, t), sill));
@@ -86,12 +105,13 @@ export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; leaves:
   for (const i of m.items ?? []) furnishMesh(i, prism);
   // Buradan sonrası bina eksenlerinde: döşeme, tavan, merdiven, korkuluk
   dx = dy = 0;
-  const flat = (mat: Mat, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>, h: number) => out[mat].quad(v3([x0, y0], h), v3([x1, y0], h), v3([x1, y1], h), v3([x0, y1], h));
+  const flat = (to: Mesh3, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>, h: number) => to.quad(v3([x0, y0], h), v3([x1, y0], h), v3([x1, y1], h), v3([x0, y1], h));
+  const ids = f.floor.rooms.map((r, i) => { const id = chosen.get(i)?.floor; return isFloor(id) ? id : floorFor(r.name); }), floorOf = (room: number) => into(floors, ids[room]);
   // Üst katlarda duvar altı döşenmez, cepheden taşardı; kapı eşikleri tek tek döşenir.
   const up = f !== list[0];
   if (up) for (const w of m.walls) for (const o of w.openings) if (o.sill < 0.01) { const { p } = at(w), q = (s: number, n: number): Pt => { const e = p(s, n); return [e[0] + f.at[0], e[1] + f.at[1]]; }, t = w.t / 2 + 0.03; out.floor.quad(v3(q(o.s, -t), 0.003), v3(q(o.s + o.w, -t), 0.003), v3(q(o.s + o.w, t), 0.003), v3(q(o.s, t), 0.003)); }
-  for (const c of f.slab) { if (up && c[4] < 0) continue; flat(c[4] >= 0 && /BANYO|WC|DUŞ|TUVALET|ISLAK|ÇAMAŞIR|BATH|TOILET|WET|BAGNO/i.test(f.floor.rooms[c[4]].name.toLocaleUpperCase('tr')) ? 'wet' : 'floor', c, 0.004); if (up) flat('ceil', c, -SLAB); }
-  if (cap === 'wall') for (const c of f.roof) if (c[4] >= 0) flat('ceil', c, m.height - SLAB);
+  for (const c of f.slab) { if (up && c[4] < 0) continue; flat(c[4] >= 0 ? floorOf(c[4]) : out.floor, c, 0.004); if (up) flat(out.ceil, c, -SLAB); }
+  if (cap === 'wall') for (const c of f.roof) if (c[4] >= 0) flat(out.ceil, c, m.height - SLAB);
   for (const h of f.holes) h.forEach((a, i) => { const b = h[(i + 1) % h.length]; out.ceil.quad(v3(a, -SLAB), v3(b, -SLAB), v3(b, 0.004), v3(a, 0.004)); });
   /** İki nokta arasında düşey dikmeler ve eğimli küpeşte. */
   const rail = (a: Pt, b: Pt, h0: number, h1: number, gap: number) => {
@@ -114,7 +134,7 @@ export function modelMeshes(list: Storey[]): { mesh: Record<Mat, Mesh3>; leaves:
     s.pads.forEach((p, i) => prism(p, Math.max(0, h[i].z1 - SLAB), h[i].z1, 'stair', 'wood'));
   }
   }
-  return { mesh: out, leaves };
+  return { mesh: out, floors, walls, leaves };
 }
 
 export class View3 {
@@ -122,7 +142,8 @@ export class View3 {
   private ctl: OrbitControls; private sky = new T.HemisphereLight(0xf4f7ff, 0xd9d0c2, 2.6); private groundColor = 0xcfdaf2; private fill = new T.DirectionalLight(0xdfe8ff, 0); private ceiling: T.Mesh | null = null; private roof: T.BufferGeometry | null = null;
   leaves: { leaf: Leaf; o: T.Object3D; k: number }[] = []; walking = false;
   private sun = new T.DirectionalLight(0xfff4e2, 2.2); private group = new T.Group(); private ground: T.Mesh;
-  private mats: Record<Mat, T.MeshStandardMaterial>; private tags: { el: HTMLElement; at: T.Vector3 }[] = [];
+  private mats: Record<Mat, T.MeshStandardMaterial>; private tags: { el: HTMLElement; at: T.Vector3; room: number }[] = [];
+  private surfaces: T.Mesh[] = []; private list: Storey[] = []; /** Odaya tıklanınca: kat planı ve oda (OUT: dış cephe). */ picked: (plan: number, room: number) => void = () => {};
   private raf = 0; private box = new T.Box3(); showNames = true;
 
   constructor(readonly host: HTMLElement, private labels: HTMLElement) {
@@ -131,26 +152,47 @@ export class View3 {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = T.PCFSoftShadowMap; this.r.shadowMap.autoUpdate = false;
     host.prepend(this.r.domElement);
     const mat = (color: number, o: Partial<T.MeshStandardMaterialParameters> = {}) => new T.MeshStandardMaterial({ color, roughness: 0.9, ...o });
-    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), wet: mat(0xb9cdd6, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), stair: mat(0xe2ddd2), rail: mat(0x3a4150, { roughness: 0.5 }), ceil: mat(0xfbfaf7, { roughness: 1, side: T.DoubleSide }), ...Object.fromEntries(Object.entries(FMATS).map(([k, [c, r]]) => [k, mat(c, { roughness: r })])) as Record<FMat, T.MeshStandardMaterial> };
+    this.mats = { wall: mat(0xfbf9f4), cut: mat(0x1b3f9c), floor: mat(0xd2ab7c, { side: T.DoubleSide }), glass: mat(0x9fd3ea, { transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), frame: mat(0xffffff, { roughness: 0.5 }), door: mat(0x9a6236, { roughness: 0.6 }), column: mat(0x9aa2b1), stair: mat(0xe2ddd2), rail: mat(0x3a4150, { roughness: 0.5 }), ceil: mat(0xfbfaf7, { roughness: 1, side: T.DoubleSide }), ...Object.fromEntries(Object.entries(FMATS).map(([k, [c, r]]) => [k, mat(c, { roughness: r })])) as Record<FMat, T.MeshStandardMaterial> };
     this.scene.add(this.sky, this.sun, this.sun.target, this.fill, this.group); this.fill.position.set(0.8, 0.5, 0.35);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.03;
     this.ground = new T.Mesh(new T.CircleGeometry(1, 64), mat(0xffffff)); this.ground.rotation.x = -Math.PI / 2; this.ground.position.y = -0.03; this.ground.receiveShadow = true; this.scene.add(this.ground);
     this.ctl = new OrbitControls(this.cam, this.r.domElement);
     this.ctl.maxPolarAngle = Math.PI / 2 - 0.02; this.ctl.zoomToCursor = true; this.ctl.addEventListener('change', () => { if (!this.walking) this.draw(); });
+    let from: { x: number; y: number; id: number } | null = null; const el = this.r.domElement;
+    el.addEventListener('pointerdown', e => { from = e.isPrimary && e.button === 0 && !this.walking ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; });
+    el.addEventListener('pointerup', e => { if (from?.id === e.pointerId && !this.walking && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5) this.pick(e.clientX, e.clientY); from = null; });
     new ResizeObserver(() => this.size()).observe(host);
   }
-  private size() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.render(); }
+  /** Tıklanan zeminin ya da duvar yüzünün odası. Eşya ve camın arkası da seçilir. */
+  private pick(cx: number, cy: number) {
+    const r = this.r.domElement.getBoundingClientRect(), ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
+    const hit = ray.intersectObjects(this.surfaces, false)[0]; if (!hit?.face) return;
+    const n = hit.face.normal, h = hit.point.y; let i = 0; this.list.forEach((f, k) => { if (f.z <= h + 0.02) i = k; });
+    const f = this.list[i], side = Math.abs(n.y) < 0.5 ? 0.1 : 0, room = locator(f.floor)([hit.point.x + n.x * side - f.at[0], -hit.point.z - n.z * side - f.at[1]]);
+    if (room !== -1) this.picked(f.plan, room);
+  }
+  /** Gösterilen en üst katın planı. */
+  get top(): number { return this.list.at(-1)?.plan ?? -1; }
+  /** Seçili odanın adı mavi görünür. */
+  mark(room: number) { this.tags.forEach(t => t.el.classList.toggle('on', t.room === room)); }
+  /** Açık kartın örttüğü sağ ve alt pay (piksel): model kalan alana ortalanır. */
+  private inset: Pt = [0, 0];
+  cover(right: number, bottom: number) { if (right === this.inset[0] && bottom === this.inset[1]) return; this.inset = [right, bottom]; this.shift(); this.draw(); }
+  private shift() { const w = this.host.clientWidth, h = this.host.clientHeight, [r, b] = this.walking ? [0, 0] : this.inset; if (!w || !h) return; if (r || b) this.cam.setViewOffset(w, h, r / 2, b / 2, w, h); else this.cam.clearViewOffset(); }
+  private size() { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.shift(); this.cam.updateProjectionMatrix(); this.render(); }
 
   dark(on: boolean) { const c = on ? 0x0d1a3a : 0xe4ebfa; this.scene.background = new T.Color(c); this.scene.fog = null; this.groundColor = on ? 0x1a2c5c : 0xcfdaf2; if (!this.walking) (this.ground.material as T.MeshStandardMaterial).color.set(this.groundColor); this.draw(); }
 
   load(list: Storey[], refit: boolean) {
     const last = list[list.length - 1], floor = last.floor;
     for (const o of this.group.children) o.traverse(q => { if (q instanceof T.Mesh) (q.geometry as T.BufferGeometry).dispose(); });
-    this.group.clear(); this.leaves = [];
+    this.group.clear(); this.leaves = []; this.surfaces = []; this.list = list;
     const built = modelMeshes(list);
     for (const [k, b] of Object.entries(built.mesh) as [Mat, Mesh3][]) if (b.pos.length) {
-      const o = new T.Mesh(b.geometry(), this.mats[k]); o.receiveShadow = k !== 'glass'; o.castShadow = k !== 'glass' && k !== 'floor' && k !== 'wet'; this.group.add(o);
+      const o = new T.Mesh(b.geometry(), this.mats[k]); o.receiveShadow = k !== 'glass'; o.castShadow = k !== 'glass' && k !== 'floor'; if (k === 'wall' || k === 'floor' || k === 'cut') this.surfaces.push(o); this.group.add(o);
     }
+    const aniso = Math.min(8, this.r.capabilities.getMaxAnisotropy());
+    for (const [m, cast] of [[built.floors, false], [built.walls, true]] as const) for (const [id, b] of m) if (b.pos.length) { const o = new T.Mesh(b.mapped(), finishMat(id, aniso)); o.receiveShadow = true; o.castShadow = cast; this.surfaces.push(o); this.group.add(o); }
     for (const leaf of built.leaves) {
       const o = new T.Group(), g = new T.BoxGeometry(leaf.w, leaf.h, 0.04).translate(leaf.w / 2, leaf.h / 2 + 0.01, 0), b = new T.Mesh(g, this.mats.door); b.castShadow = b.receiveShadow = true;
       for (const z of [-0.045, 0.045]) { const k = new T.Mesh(new T.BoxGeometry(0.11, 0.018, 0.018).translate(leaf.w - 0.11, 1.02, z), this.mats.frame); o.add(k); }
@@ -161,7 +203,7 @@ export class View3 {
     for (const [x0, y0, x1, y1] of last.roof) roof.quad([x0, top, -y0], [x1, top, -y0], [x1, top, -y1], [x0, top, -y1]);
     this.roof = roof.pos.length ? roof.geometry() : null;
     this.labels.replaceChildren();
-    this.tags = floor.rooms.filter(r => r.area > 1.5).map(r => { const el = document.createElement('span'), b = document.createElement('b'); b.textContent = r.name || 'Oda'; el.append(b, ` ${r.area.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`); this.labels.append(el); return { el, at: new T.Vector3(r.at[0] + last.at[0], last.z + 0.05, -r.at[1] - last.at[1]) }; });
+    this.tags = floor.rooms.map((r, room) => ({ ...r, room })).filter(r => r.area > 1.5).map(r => { const el = document.createElement('span'), b = document.createElement('b'); b.textContent = r.name || 'Oda'; el.append(b, ` ${r.area.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`); this.labels.append(el); return { el, room: r.room, at: new T.Vector3(r.at[0] + last.at[0], last.z + 0.05, -r.at[1] - last.at[1]) }; });
     if (this.group.children.length) this.box.setFromObject(this.group);
     const c = this.box.getCenter(new T.Vector3()), s = this.box.getSize(new T.Vector3()), R = Math.max(4, Math.hypot(s.x, s.z) / 2);
     this.land(list, c, R);
@@ -206,7 +248,7 @@ export class View3 {
   /** Gezinti: tavan kapanır, kamera kumandası karaktere geçer. */
   indoor(on: boolean) {
     if (on && !this.walking) this.saved = { p: this.cam.position.clone(), near: this.cam.near, far: this.cam.far };
-    this.walking = on; this.ctl.enabled = !on; this.labels.hidden = on;
+    this.walking = on; this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
     this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.fill.intensity = on ? 0.9 : 0; this.sun.intensity = on ? 1.9 : 2.2; this.sky.intensity = on ? 2.2 : 2.6;
     (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x8fa67c : this.groundColor);
     if (this.ceiling) { this.scene.remove(this.ceiling); this.ceiling.geometry.dispose(); this.ceiling = null; }

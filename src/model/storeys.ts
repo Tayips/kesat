@@ -11,8 +11,8 @@ export type Rect = [number, number, number, number];
 export type Cell = [number, number, number, number, number];
 /** Döşeme kalınlığı: üst katın döşemesi alt katın yüksekliğinin içindedir. */
 export const SLAB = 0.15;
-/** Üst üste dizilmiş bir kat. at: planın kaydırması, z: döşeme üst kotu. slab ve roof: merdiven boşluğu çıkarılmış döşeme ve tavan. up: bu kattan yukarı çıkan merdivenler. rail: boşluk korkulukları. */
-export interface Storey { plan: number; name: string; model: Model; floor: Floor; at: Pt; z: number; slab: Cell[]; roof: Cell[]; holes: Pt[][]; up: Stair[]; rail: { a: Pt; b: Pt }[]; top: boolean }
+/** Üst üste dizilmiş bir kat. facade: dış cephe boyası. at: planın kaydırması, z: döşeme üst kotu. slab ve roof: merdiven boşluğu çıkarılmış döşeme ve tavan. up: bu kattan yukarı çıkan merdivenler. rail: boşluk korkulukları. */
+export interface Storey { plan: number; name: string; model: Model; floor: Floor; at: Pt; z: number; slab: Cell[]; roof: Cell[]; holes: Pt[][]; up: Stair[]; rail: { a: Pt; b: Pt }[]; top: boolean; facade?: string }
 
 const ORD: [RegExp, number][] = [[/\b(BIRINCI|FIRST|PRIMO|ERSTES|PREMIER)\b/, 1], [/\b(IKINCI|SECOND|SECONDO|ZWEITES|DEUXIEME)\b/, 2], [/\b(UCUNCU|THIRD|TERZO|DRITTES|TROISIEME)\b/, 3], [/\b(DORDUNCU|FOURTH|QUARTO)\b/, 4], [/\b(BESINCI|FIFTH|QUINTO)\b/, 5]];
 /** Adından kat numarası: bodrum -1, zemin 0, 1. kat 1, çatı 99. Anlaşılmıyorsa null. */

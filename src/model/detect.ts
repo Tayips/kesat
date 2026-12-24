@@ -6,6 +6,7 @@
  * Kapı: kanat yayı ya da kapı katmanında duvar bandına düşen çizgi. Pencere: pencere katmanında duvar bandına düşen
  * çizgi; pencere katmanı yoksa duvar boşluğunu kapatan paralel çizgiler.
  */
+import type { Finish } from './finish.ts';
 import type { Scene } from '../scene/build.ts';
 import type { Pt } from '../scene/geom.ts';
 import type { Item } from './furniture.ts';
@@ -16,7 +17,7 @@ export type Kind = 'door' | 'window' | 'gap';
 export interface Opening { kind: Kind; s: number; w: number; sill: number; head: number; hinge: 0 | 1; side: 1 | -1; double?: boolean }
 export interface Wall { a: Pt; b: Pt; t: number; h?: number; openings: Opening[] }
 export interface Column { pts: Pt[]; h?: number }
-export interface Model { height: number; walls: Wall[]; columns: Column[]; single: boolean; items?: Item[]; stairs?: Stair[] }
+export interface Model { height: number; walls: Wall[]; columns: Column[]; single: boolean; items?: Item[]; stairs?: Stair[]; finish?: Finish[] }
 export type Role = 'wall' | 'door' | 'window' | 'column';
 export type Roles = Record<Role, number[]>;
 

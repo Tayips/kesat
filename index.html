@@ -47,9 +47,18 @@
       <button id="undo" title="Geri al (Ctrl+Z)" disabled><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg>Geri al</button>
       <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>
     </nav>
+    <section id="paint" aria-label="Malzeme ve renk" hidden>
+      <div class="head"><select id="paintRoom" aria-label="Oda"></select><button id="paintClose" aria-label="Kapat" title="Kapat (Esc)"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div id="paintFloorBox"><h3>Zemin <span id="floorName"></span></h3><div id="paintFloor" class="sw"></div></div>
+      <h3>Duvar <span id="wallName"></span></h3><div id="paintWall" class="sw"></div>
+      <label id="paintCustom">Başka renk <input id="paintColor" type="color" value="#fbf9f4"></label>
+      <div class="foot"><button id="paintUndo">Geri al</button><button id="paintAll">Tüm odalara uygula</button></div>
+      <p>Başka bir yeri değiştirmek için modelde ona tıklayın.</p>
+    </section>
     <nav class="tools" data-for="3d" aria-label="3B araçları" hidden>
       <button id="fit3" title="Modeli ortala (F)"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Perspektif</button>
       <button id="top3" title="Üstten bak (T)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 11h9M13 4v10m0 6v-3"/></svg>Üstten</button>
+      <button id="paintBtn" aria-pressed="false" title="Zemin malzemesi ve duvar rengi (B)"><svg viewBox="0 0 24 24"><path d="M4 4h13v6H4zM17 7h3v5h-9v3M9.5 15h3v6h-3z"/></svg>Malzeme</button>
       <button id="names" aria-pressed="true" title="Oda adları"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Oda adları</button>
       <button class="furn" aria-pressed="true" title="Mobilyaları göster (E)"><svg viewBox="0 0 24 24"><path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 11h3v4h12v-4h3v7H3zM5 18v2m14-2v2"/></svg>Mobilya</button>
       <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>

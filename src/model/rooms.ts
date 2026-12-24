@@ -7,6 +7,8 @@ export interface Room { name: string; area: number; at: Pt }
 /** Zemin dikdörtgeni: x0 y0 x1 y1 ve ait olduğu oda (-1: duvar altı). */
 export interface Floor { rooms: Room[]; rects: [number, number, number, number, number][] }
 
+const ROOM = /(^|[^\p{L}])(SALON|ODA|ODASI|MUTFAK|BANYO|WC|TUVALET|DU[ŞS]|KOR[İI]DOR|HOL|ANTRE|BALKON|TERAS|GARAJ|K[İI]LER|DEPO|G[İI]R[İI][ŞS]|ROOM|KITCHEN|BATH|HALL)([^\p{L}]|$)/iu;
+
 /** Planı ince bir ızgaraya döker: dışarıdan erişilemeyen her yer binanın içi, duvarların ayırdığı her bölge bir odadır. */
 export function rooms(m: Model, labels: Label[]): Floor {
   const polys = [...m.walls.map(corners), ...m.columns.map(c => c.pts)];
@@ -42,7 +44,8 @@ export function rooms(m: Model, labels: Label[]): Floor {
     const i = Math.floor((l.at[0] - x0) / c), j = Math.floor((l.at[1] - y0) / c);
     if (i < 0 || j < 0 || i >= W || j >= H) continue;
     const id = g[j * W + i] - 1;
-    if (id >= 0 && l.size > size[id] && /\p{L}{2}/u.test(l.text) && !/^\s*[\d.,]+\s*m/i.test(l.text)) { size[id] = l.size; list[id].name = l.text.trim(); list[id].at = l.at; }
+    const size1 = l.size * (ROOM.test(l.text) ? 10 : 1); // pano, cihaz gibi iri yazılar oda adının önüne geçmesin
+    if (id >= 0 && size1 > size[id] && /\p{L}{2}/u.test(l.text) && !/^\s*[\d.,]+\s*m/i.test(l.text)) { size[id] = size1; list[id].name = l.text.trim(); list[id].at = l.at; }
   }
   // Aynı satırlardaki özdeş şeritleri dikdörtgenlerde topla.
   const rects: Floor['rects'] = [];
