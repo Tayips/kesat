@@ -6,6 +6,7 @@ import { View, type Rgb } from './view/view.ts';
 import type { View3 } from './view/three.ts';
 import { Palette } from './paint.ts';
 import { GoodsCard } from './goods.ts';
+import { PowerCard } from './power.ts';
 import type { Walker } from './view/walk.ts';
 import type { Reply } from './process.ts';
 
@@ -26,7 +27,7 @@ const top = $<HTMLCanvasElement>('top'), hint = $('hint');
 type Tool = 'pan' | 'dist' | 'area';
 interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
 type Mode = 'view' | 'edit' | '3d' | 'walk';
-let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, palette: Palette, goods: GoodsCard, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
+let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, palette: Palette, goods: GoodsCard, power: PowerCard, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
 let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
 let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
 
@@ -85,18 +86,18 @@ async function setMode(m: Mode) {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
   $('layers').hidden = m !== 'view'; $('model').hidden = m !== 'edit' && m !== '3d'; $('three').hidden = m !== '3d' && m !== 'walk'; $('hud').hidden = m !== 'walk';
   if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
-  view.draw(); levels(); palette.sync(false); goods.sync();
+  view.draw(); levels(); palette.sync(false); power.sync(false); goods.sync();
   if (m === '3d' || m === 'walk') {
     if (!v3 || !walker) {
       busy('3B motoru yükleniyor');
       try { const [{ View3 }, { Walker }] = await Promise.all([import('./view/three.ts'), import('./view/walk.ts')]);
-        v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); v3.picked = (plan, room) => palette.pick(plan, room); v3.input = { grab: (x, y) => goods.grab(x, y), drag: (x, y) => goods.drag(x, y), drop: () => goods.drop(), hover: (x, y) => goods.hover(x, y), click: (x, y) => { topPlan(); return goods.click(x, y); } };
+        v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0); v3.picked = (plan, room) => palette.pick(plan, room); v3.input = { grab: (x, y) => goods.grab(x, y), drag: (x, y) => goods.drag(x, y), drop: () => goods.drop(), hover: (x, y) => goods.hover(x, y), click: (x, y) => { if (!editor.template && power.click(x, y)) return true; topPlan(); return goods.click(x, y); } };
         walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help'), level: i => { cur = i; levels(); } }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
     if (mode !== '3d' && mode !== 'walk') return;
     load3();
     if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(editor.storeys(furn), fresh); fresh = false; }
-    else { v3.back(); palette.sync(true); goods.sync(); }
+    else { v3.back(); palette.sync(true); power.sync(true); goods.sync(); }
   }
 }
 let furn = true;
@@ -115,7 +116,7 @@ function levels() {
   const active = mode === 'walk' ? cur : Math.min(upto, s.length - 1);
   box.replaceChildren(...s.map((q, i) => {
     const b = document.createElement('button'); b.textContent = b.title = q.name; b.setAttribute('aria-pressed', String(i === active));
-    b.onclick = () => { b.blur(); if (mode === 'walk') walker?.level(i); else { upto = i; if (editor.plan === q.plan) { load3(); levels(); } else { keep = true; editor.setPlan(q.plan); keep = false; } } };
+    b.onclick = () => { b.blur(); if (mode === 'walk') walker?.level(i); else { upto = i; if (editor.plan === q.plan) { load3(); levels(); power.sync(true); } else { keep = true; editor.setPlan(q.plan); keep = false; } } };
     return b;
   }).reverse());
 }
@@ -133,7 +134,7 @@ function modelChanged(refit: boolean) {
   // Aynı binanın katları arasında geçerken kamera yerinde kalır.
   const same = editor.stack().map(q => q.plan).join() + (editor.stack().some(q => q.plan === editor.plan) ? '' : '/' + editor.plan), move = refit && same !== group; group = same;
   dirty3 = move || dirty3 === 'fit' ? 'fit' : 'yes'; if (move && !keep) upto = Infinity;
-  if (mode === '3d') { load3(); palette.sync(true); goods.sync(); }
+  if (mode === '3d') { load3(); palette.sync(true); power.sync(true); goods.sync(); }
   levels();
   if (mode === 'edit' && refit) focusPlan();
 }
@@ -294,7 +295,7 @@ let bg = Number(store('kesat.zemin') ?? (matchMedia('(prefers-color-scheme: dark
 const paintBg = () => { view.bg = BGS[bg]; $('stage').style.background = `rgb(${BGS[bg]})`; view.draw(); v3?.dark(bg > 0); };
 $('bg').onclick = () => { bg = (bg + 1) % 3; store('kesat.zemin', String(bg)); paintBg(); };
 const small = matchMedia('(max-width: 820px)');
-const panel = () => { const c = document.body.classList; if (c.contains('carded')) { palette.show(false); goods.close(); c.remove('shut'); if (small.matches) c.add('sheet'); expanded(); return; } if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
+const panel = () => { const c = document.body.classList; if (c.contains('carded')) { palette.show(false); power.hide(); goods.close(); c.remove('shut'); if (small.matches) c.add('sheet'); expanded(); return; } if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
 const expanded = () => $('toggle').setAttribute('aria-expanded', String(small.matches ? document.body.classList.contains('sheet') : !document.body.classList.contains('shut')));
 $('toggle').onclick = panel; document.querySelectorAll<HTMLElement>('.panel').forEach(b => { b.onclick = panel; }); small.onchange = expanded; expanded();
 $('allOn').onclick = () => all(255); $('allOff').onclick = () => all(0); $('find').oninput = list;
@@ -319,7 +320,7 @@ addEventListener('keydown', e => {
   if (k === 'k') return panel();
   if (k === 'e' && (mode === 'walk' || mode === '3d')) return toggleFurn();
   if (mode === 'walk') return;
-  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'escape') { palette.show(false); goods.close(); } else if ((k === 'delete' || k === 'backspace') && editor.item >= 0) editor.remove(); else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); return; }
+  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'l' && !$('powerBtn').hidden) $('powerBtn').click(); else if (k === 'escape') { palette.show(false); power.hide(); goods.close(); } else if ((k === 'delete' || k === 'backspace') && editor.item >= 0) editor.remove(); else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); return; }
   if (mode === 'edit') { if (k === 'escape') { if (goods.active) goods.close(); else editor.cancel(); } else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
   if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
   else if (k === 'enter' && current) { e.preventDefault(); finish(); }
@@ -330,8 +331,9 @@ addEventListener('keydown', e => {
 try {
   view = new View($<HTMLCanvasElement>('gl'), top);
   editor = new Editor(view, (x, y, r) => pick(x, y, r, false).at, modelChanged, t => { hint.textContent = t; });
-  palette = new Palette(editor, () => v3, plan => { keep = true; editor.setPlan(plan); keep = false; }, () => { goods.stop(); editor.select(-1); goods.sync(); });
-  goods = new GoodsCard(editor, () => v3, () => (mode === 'edit' || mode === '3d' ? mode : null), t => { hint.textContent = t; }, () => { palette.show(false); if (mode === '3d') { topPlan(); if (!furn) toggleFurn(); } });
+  palette = new Palette(editor, () => v3, plan => { keep = true; editor.setPlan(plan); keep = false; }, () => { power.hide(); goods.stop(); editor.select(-1); goods.sync(); });
+  power = new PowerCard(() => v3, () => { palette.show(false); goods.stop(); editor.select(-1); goods.sync(); });
+  goods = new GoodsCard(editor, () => v3, () => (mode === 'edit' || mode === '3d' ? mode : null), t => { hint.textContent = t; }, () => { palette.show(false); power.hide(); if (mode === '3d') { topPlan(); if (!furn) toggleFurn(); } });
   editor.selected = () => goods.selected();
   view.overlay = overlay; paintBg();
   sample.value = SAMPLES[2][0]; void openSample(SAMPLES[2][0]);

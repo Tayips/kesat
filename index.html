@@ -56,6 +56,15 @@
       <div class="foot"><button id="paintUndo">Geri al</button><button id="paintAll">Tüm odalara uygula</button></div>
       <p>Başka bir yeri değiştirmek için modelde ona tıklayın.</p>
     </section>
+    <section id="power" class="card" aria-label="Elektrik" hidden>
+      <div class="head"><h2>Elektrik</h2><button id="powerClose" class="x" aria-label="Kapat" title="Kapat (Esc)"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div id="powerInfo" hidden></div>
+      <label class="tick"><input id="powerOn" type="checkbox"> Cihazları göster</label>
+      <label class="tick"><input id="powerLines" type="checkbox"> Hatları göster</label>
+      <h3>Linyeler</h3><div id="circuits"></div>
+      <h3>Toplam</h3><p id="powerCount"></p>
+      <p>Bilgi için bir prize ya da lambaya tıklayın.</p>
+    </section>
     <section id="goods" class="card" aria-label="Eşya" hidden>
       <div class="head"><h2 id="goodsTitle"></h2><button id="goodsClose" class="x" aria-label="Kapat" title="Kapat (Esc)"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
       <div id="goodsBody"></div>
@@ -65,6 +74,7 @@
       <button id="top3" title="Üstten bak (T)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 11h9M13 4v10m0 6v-3"/></svg>Üstten</button>
       <button id="paintBtn" aria-pressed="false" title="Zemin malzemesi ve duvar rengi (B)"><svg viewBox="0 0 24 24"><path d="M4 4h13v6H4zM17 7h3v5h-9v3M9.5 15h3v6h-3z"/></svg>Malzeme</button>
       <button id="goodsBtn" aria-pressed="false" title="Eşya ekle"><svg viewBox="0 0 24 24"><path d="M4 11V8a2 2 0 0 1 2-2h5M3 11h3v4h12v-4h3v7H3zM18 2v7m-3.5-3.5h7"/></svg>Eşya ekle</button>
+      <button id="powerBtn" aria-pressed="false" title="Elektrik tesisatı (L)" hidden><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>Elektrik</button>
       <button id="names" aria-pressed="true" title="Oda adları"><svg viewBox="0 0 24 24"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Oda adları</button>
       <button class="furn" aria-pressed="true" title="Mobilyaları göster (E)"><svg viewBox="0 0 24 24"><path d="M5 11V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M3 11h3v4h12v-4h3v7H3zM5 18v2m14-2v2"/></svg>Mobilya</button>
       <button class="panel" title="Model ayarları (K)"><svg viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Model</button>

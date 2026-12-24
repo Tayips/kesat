@@ -7,6 +7,7 @@ import { center, findStairs, flip, footprint } from './model/stairs.ts';
 import { align, build, kotOf, levelOf, type Part, type Storey } from './model/storeys.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
 import { finishes, floorFor, locator, setFinish, type Finish } from './model/finish.ts';
+import { mount, wiring, type Wiring } from './model/electric.ts';
 import type { View } from './view/view.ts';
 
 export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'item';
@@ -31,7 +32,7 @@ export class Editor {
   tool: EditTool = 'select';
   private scene!: Scene; private k = 1; private key = '';
   private roles: Roles = { wall: [], door: [], window: [], column: [] };
-  private full!: Model; private list: Plan[] = []; plan = 0; private labels: Label[] = [];
+  private wires: Wiring = { marks: [], wires: [] }; private full!: Model; private list: Plan[] = []; plan = 0; private labels: Label[] = [];
   private models: Record<number, Model> = {}; private place: Place = { level: {}, nudge: {} }; private high: Record<number, number> = {}; private hit = false;
   private raw = new Map<number, Model>(); private floors = new Map<number, Floor>(); private aligned = new Map<string, Pt>();
   private undoStack: string[] = []; private sel: Sel | null = null; private drag: Drag | null = null;
@@ -44,7 +45,7 @@ export class Editor {
   open(scene: Scene, name: string, k: number) {
     this.scene = scene; this.k = k; this.key = `kesat.model.${name}|${scene.segs.length}|${k}`;
     this.labels = scene.texts.flatMap(t => t.lines.slice(0, 1).map((text): Label => ({ text, at: [t.m[4] * k, t.m[5] * k], size: Math.hypot(t.m[2], t.m[3]) * k })));
-    this.undoStack = []; this.sel = null; this.models = {}; this.place = { level: {}, nudge: {} };
+    this.wires = wiring(scene, k); this.undoStack = []; this.sel = null; this.models = {}; this.place = { level: {}, nudge: {} };
     let saved: Saved | null = null;
     try { saved = JSON.parse(localStorage.getItem(this.key) ?? 'null') as Saved | null; } catch { /* depolama kapalı */ }
     if (saved) {
@@ -81,7 +82,7 @@ export class Editor {
       let model = q.plan === this.plan ? this.model : this.get(q.plan); const h = this.haul; if (h?.lifted && q.plan === this.plan) model = { ...model, items: model.items!.filter((_, j) => j !== h.i) }; let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);
       if (!floor) this.floors.set(q.plan, floor = rooms(model, this.labels));
       return { ...q, model: items ? model : { ...model, items: [] }, floor, at: [at[0], at[1]] };
-    })).map(f => ({ ...f, facade: this.place.facade }));
+    })).map(f => ({ ...f, facade: this.place.facade, ...(this.wires.marks.length ? { power: mount(this.wires, f.model, f.floor, this.list[f.plan]?.box ?? null) } : {}) }));
   }
   // --- eşya ---
   /** Seçili eşyanın sırası, yoksa -1. */

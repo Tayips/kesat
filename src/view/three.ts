@@ -5,6 +5,8 @@ import { frame, heights } from '../model/stairs.ts';
 import { SLAB, type Storey } from '../model/storeys.ts';
 import { clip, facing, facingEnd, finishes, floorFor, isFloor, isWall, locator, OUT } from '../model/finish.ts';
 import { finishMat } from './finish.ts';
+import type { Device } from '../model/electric.ts';
+import { PowerMesh, type PowerView } from './electric.ts';
 import { outline, type Item } from '../model/furniture.ts';
 import { hitItem } from '../model/place.ts';
 import { furnishMesh, FMATS, type FMat } from './furnish.ts';
@@ -222,6 +224,21 @@ export class View3 {
     const f = this.list[i], side = Math.abs(n.y) < 0.5 ? 0.1 : 0, room = locator(f.floor)([hit.point.x + n.x * side - f.at[0], -hit.point.z - n.z * side - f.at[1]]);
     if (room !== -1) this.picked(f.plan, room);
   }
+  private wiring = new PowerMesh(); private spot = new T.Mesh(new T.SphereGeometry(0.16, 20, 14), new T.MeshBasicMaterial({ color: 0x1b5cff, transparent: true, opacity: 0.35, depthTest: false }));
+  readonly power: PowerView = { on: true, lines: false, only: null };
+  get shown(): Storey[] { return this.list; }
+  setPower(q: Partial<PowerView>) { Object.assign(this.power, q); this.rewire(); this.draw(); }
+  private rewire() { this.wiring.build(this.list, this.walking ? { ...this.power, only: null } : this.power); if (!this.wiring.group.parent) this.scene.add(this.wiring.group); this.r.shadowMap.needsUpdate = true; }
+  private where(d: Device, f: Storey) { return new T.Vector3(d.p[0] + Math.cos(d.a) * 0.03 + f.at[0], f.z + d.h - (d.kind === 'lamp' ? 0.4 : 0), -d.p[1] - Math.sin(d.a) * 0.03 - f.at[1]); }
+  /** Ekrandaki noktaya en yakın, duvar arkasında kalmayan cihaz. */
+  deviceAt(cx: number, cy: number): { d: Device; plan: number } | null {
+    const r = this.r.domElement.getBoundingClientRect(), p = new T.Vector3(), near: { d: Device; f: Storey; e: number }[] = [];
+    for (const f of this.list) for (const d of f.power?.devices ?? []) { if (this.power.only && d.circuit !== this.power.only) continue; p.copy(this.where(d, f)).project(this.cam); const e = Math.hypot((p.x + 1) / 2 * r.width + r.left - cx, (1 - p.y) / 2 * r.height + r.top - cy); if (p.z < 1 && e < 15) near.push({ d, f, e }); }
+    for (const { d, f } of near.sort((a, b) => a.e - b.e)) { const at = this.where(d, f), dir = at.clone().sub(this.cam.position), l = dir.length(), hit = new T.Raycaster(this.cam.position.clone(), dir.normalize()).intersectObjects(this.surfaces, false)[0]; if (!hit || hit.distance > l - 0.05) return { d, plan: f.plan }; }
+    return null;
+  }
+  /** Seçili cihazı işaretler. */
+  point(q: { d: Device; f: Storey } | null) { this.spot.visible = !!q; if (q) { this.spot.position.copy(this.where(q.d, q.f)); this.spot.renderOrder = 6; if (!this.spot.parent) this.scene.add(this.spot); } this.draw(); }
   /** Gösterilen en üst katın planı. */
   get top(): number { return this.list.at(-1)?.plan ?? -1; }
   /** Seçili odanın adı mavi görünür. */
@@ -249,7 +266,7 @@ export class View3 {
       for (const z of [-0.045, 0.045]) { const k = new T.Mesh(new T.BoxGeometry(0.11, 0.018, 0.018).translate(leaf.w - 0.11, 1.02, z), this.mats.frame); o.add(k); }
       o.add(b); o.position.set(leaf.at[0], leaf.z, -leaf.at[1]); this.group.add(o); this.leaves.push({ leaf, o, k: 1 });
     }
-    this.swing(() => 1, 1);
+    this.rewire(); this.swing(() => 1, 1);
     const top = last.z + last.model.height - 0.06, roof = new Mesh3(); // duvar tepesinden az aşağıda: birleşimden güneş sızmasın
     for (const [x0, y0, x1, y1] of last.roof) roof.quad([x0, top, -y0], [x1, top, -y0], [x1, top, -y1], [x0, top, -y1]);
     this.roof = roof.pos.length ? roof.geometry() : null;
@@ -299,7 +316,7 @@ export class View3 {
   /** Gezinti: tavan kapanır, kamera kumandası karaktere geçer. */
   indoor(on: boolean) {
     if (on && !this.walking) this.saved = { p: this.cam.position.clone(), near: this.cam.near, far: this.cam.far };
-    this.walking = on; this.extra.visible = this.rim.visible = !on; this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
+    this.walking = on; this.extra.visible = this.rim.visible = !on; this.spot.visible = false; this.rewire(); this.shift(); this.ctl.enabled = !on; this.labels.hidden = on;
     this.cam.fov = on ? 62 : 45; this.cam.near = 0.05; this.cam.far = 500; this.cam.updateProjectionMatrix(); this.fill.intensity = on ? 0.9 : 0; this.sun.intensity = on ? 1.9 : 2.2; this.sky.intensity = on ? 2.2 : 2.6;
     (this.ground.material as T.MeshStandardMaterial).color.set(on ? 0x8fa67c : this.groundColor);
     if (this.ceiling) { this.scene.remove(this.ceiling); this.ceiling.geometry.dispose(); this.ceiling = null; }
