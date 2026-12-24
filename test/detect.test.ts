@@ -16,10 +16,11 @@ const report = (n: string, r: ReturnType<typeof run>) => process.env.R && proces
 
 /** Örnek planlarda oda adının altında yazan alan, algılanan odanın alanıyla karşılaştırılır. */
 describe('örnek planlar', () => {
-  for (const [f, door, win] of [['ornek_3plus1_mimari', 7, 0], ['formdan_mimari_daire', 10, 9], ['formdan_mimari_villa', 15, 15], ['ornek_2plus1_daire', 6, 0], ['ornek_3plus1_elektrik', 0, 0] /* kapı yayları kırık çizgi: algılanmaz */, ['ornek_mustakil_ev', 8, 0]] as const) it(f, () => {
+  for (const [f, door, win] of [['ornek_3plus1_mimari', 7, 8], ['formdan_mimari_daire', 10, 9], ['formdan_mimari_villa', 15, 15], ['ornek_2plus1_daire', 6, 6], ['ornek_3plus1_elektrik', 7, 8] /* kapı yayları kırık çizgi */, ['ornek_mustakil_ev', 10, 10]] as const) it(f, () => {
     const r = run(readFileSync(`public/ornekler/${f}.dxf.txt`));
     report(f, r);
     expect(kinds(r.m)).toMatchObject({ door, window: win });
+    if (f === 'ornek_3plus1_elektrik') expect(r.m.walls.filter(w => Math.abs(w.a[0] - w.b[0]) < 0.01).flatMap(w => w.openings.filter(o => o.kind === 'door')).length, 'giriş kapısı yan dış duvarda').toBe(1);
     // Karakter her kapıdan iki yöne de geçer, hiçbir pencereden geçemez.
     const S = solids(r.m);
     for (const w of r.m.walls) for (const o of w.openings) {
@@ -29,6 +30,14 @@ describe('örnek planlar', () => {
         if (o.kind === 'window') expect(side).toBeGreaterThan(0); else expect(side).toBeLessThan(-w.t / 2);
       }
     }
+    // Kapısız ya da penceresiz oda kalmaz. Penceresi olmayan oda yalnız iç koridordur.
+    const touch = (kinds: string[]) => new Set(r.m.walls.flatMap(w => w.openings.filter(o => kinds.includes(o.kind)).flatMap(o => {
+      const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), d = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l], c = o.s + o.w / 2;
+      return [1, -1].map(k => { const x = w.a[0] + d[0] * c - d[1] * (w.t / 2 + 0.1) * k, y = w.a[1] + d[1] * c + d[0] * (w.t / 2 + 0.1) * k; return r.f.rects.find(q => x >= q[0] && x < q[2] && y >= q[1] && y < q[3])?.[4] ?? -1; });
+    })));
+    const open = touch(['door', 'gap']), light = touch(['window']);
+    expect(r.f.rooms.filter((q, i) => q.area > 1 && !open.has(i)).map(q => q.name), 'kapısız oda').toEqual([]);
+    expect(r.f.rooms.filter((q, i) => q.area > 1 && !light.has(i) && !/KORIDOR|HOL|ADP/i.test(q.name)).map(q => q.name), 'penceresiz oda').toEqual([]);
   });
 });
 

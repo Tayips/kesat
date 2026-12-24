@@ -150,13 +150,13 @@ export function detect(s: Scene, k: number, roles: Roles, height = 2.8, singleT 
     const l0 = leaf(p0), l1 = leaf(p1), opts: Sym[] = [];
     if (!(l0 && !l1)) opts.push({ a: c, b: p0, kind: 'door', hinge: true, open: p1 });
     if (!(l1 && !l0)) opts.push({ a: c, b: p1, kind: 'door', hinge: true, open: p0 });
-    const best = opts.map(o => ({ o, m: place(o, true) })).filter(q => q.m).sort((x, y) => x.m!.cover - y.m!.cover)[0];
+    const best = opts.map(o => ({ o, m: place(o, true) })).filter(q => q.m).sort((x, y) => Math.abs(x.m!.cover - y.m!.cover) > 0.15 ? x.m!.cover - y.m!.cover : x.m!.off - y.m!.off)[0]; // köşedeki kapıda iki duvar da doluysa ekseni yakın olan
     if (best) syms.push(best.o); else if (opts.length === 1) syms.push(opts[0]);
   }
 
   /** Simgenin oturduğu duvar şeridi: yönü aynı, ekseni yakın, aralığı duvara değiyor. cover: altındaki dolu duvar oranı. */
-  function place(o: Sym, touch: boolean): { d: Dir; w: Strip; iv: Iv; cover: number } | null {
-    let best: { d: Dir; w: Strip; iv: Iv; cover: number } | null = null, score = Infinity;
+  function place(o: Sym, touch: boolean): { d: Dir; w: Strip; iv: Iv; cover: number; off: number } | null {
+    let best: { d: Dir; w: Strip; iv: Iv; cover: number; off: number } | null = null, score = Infinity;
     const g = Math.atan2(o.b[1] - o.a[1], o.b[0] - o.a[0]);
     for (const d of dirs) {
       const e = Math.abs(((g - d.ang) % Math.PI + Math.PI) % Math.PI);
@@ -167,7 +167,7 @@ export function detect(s: Scene, k: number, roles: Roles, height = 2.8, singleT 
       for (const w of d.strips) {
         const off = Math.abs(w.v - v), away = Math.max(0, w.u0 - iv[1], iv[0] - w.u1);
         if (off > w.t / 2 + 0.1 || (touch && away > 0.2)) continue;
-        if (off + away < score) { score = off + away; best = { d, w, iv, cover: cover / (iv[1] - iv[0]) }; }
+        if (off + away < score) { score = off + away; best = { d, w, iv, cover: cover / (iv[1] - iv[0]), off }; }
       }
     }
     return best;

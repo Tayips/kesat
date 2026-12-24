@@ -557,7 +557,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-D9F
+DDA
   9
 $SURFTAB1
  70
@@ -2273,7 +2273,7 @@ LAYER
 100
 AcDbSymbolTable
  70
-50
+51
   0
 LAYER
   5
@@ -2640,6 +2640,36 @@ MIM-KAPI
 0
  62
 8
+  6
+Continuous
+370
+18
+390
+13
+347
+21
+1001
+AcAecLayerStandard
+1000
+
+1000
+Kapılar
+  0
+LAYER
+  5
+DA1
+330
+1
+100
+AcDbSymbolTableRecord
+100
+AcDbLayerTableRecord
+  2
+MIM-PENCERE
+ 70
+0
+ 62
+4
   6
 Continuous
 370
@@ -114328,6 +114358,1356 @@ TASLAK / ONAYSIZ - KOŞULLU: nihai teslim değildir
 0.0
 100
 AcDbText
+  0
+LINE
+  5
+DA2
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+6.15
+ 30
+0.0
+ 11
+4.2
+ 21
+6.15
+ 31
+0.0
+  0
+LINE
+  5
+DA3
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+6.2
+ 30
+0.0
+ 11
+4.2
+ 21
+6.2
+ 31
+0.0
+  0
+LINE
+  5
+DA4
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+6.25
+ 30
+0.0
+ 11
+4.2
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DA5
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+6.15
+ 30
+0.0
+ 11
+1.8
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DA6
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+4.2
+ 20
+6.15
+ 30
+0.0
+ 11
+4.2
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DA7
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+3.0
+ 30
+0.0
+ 11
+-0.05
+ 21
+4.4
+ 31
+0.0
+  0
+LINE
+  5
+DA8
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+0.0
+ 20
+3.0
+ 30
+0.0
+ 11
+0.0
+ 21
+4.4
+ 31
+0.0
+  0
+LINE
+  5
+DA9
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+0.05
+ 20
+3.0
+ 30
+0.0
+ 11
+0.05
+ 21
+4.4
+ 31
+0.0
+  0
+LINE
+  5
+DAA
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+3.0
+ 30
+0.0
+ 11
+0.05
+ 21
+3.0
+ 31
+0.0
+  0
+LINE
+  5
+DAB
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+4.4
+ 30
+0.0
+ 11
+0.05
+ 21
+4.4
+ 31
+0.0
+  0
+LINE
+  5
+DAC
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+7.1
+ 20
+6.15
+ 30
+0.0
+ 11
+8.9
+ 21
+6.15
+ 31
+0.0
+  0
+LINE
+  5
+DAD
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+7.1
+ 20
+6.2
+ 30
+0.0
+ 11
+8.9
+ 21
+6.2
+ 31
+0.0
+  0
+LINE
+  5
+DAE
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+7.1
+ 20
+6.25
+ 30
+0.0
+ 11
+8.9
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DAF
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+7.1
+ 20
+6.15
+ 30
+0.0
+ 11
+7.1
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DB0
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+8.9
+ 20
+6.15
+ 30
+0.0
+ 11
+8.9
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DB1
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+10.6
+ 20
+3.65
+ 30
+0.0
+ 11
+11.2
+ 21
+3.65
+ 31
+0.0
+  0
+LINE
+  5
+DB2
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+10.6
+ 20
+3.7
+ 30
+0.0
+ 11
+11.2
+ 21
+3.7
+ 31
+0.0
+  0
+LINE
+  5
+DB3
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+10.6
+ 20
+3.75
+ 30
+0.0
+ 11
+11.2
+ 21
+3.75
+ 31
+0.0
+  0
+LINE
+  5
+DB4
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+10.6
+ 20
+3.65
+ 30
+0.0
+ 11
+10.6
+ 21
+3.75
+ 31
+0.0
+  0
+LINE
+  5
+DB5
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+11.2
+ 20
+3.65
+ 30
+0.0
+ 11
+11.2
+ 21
+3.75
+ 31
+0.0
+  0
+LINE
+  5
+DB6
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+3.9
+ 20
+-0.05
+ 30
+0.0
+ 11
+5.1
+ 21
+-0.05
+ 31
+0.0
+  0
+LINE
+  5
+DB7
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+3.9
+ 20
+0.0
+ 30
+0.0
+ 11
+5.1
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+DB8
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+3.9
+ 20
+0.05
+ 30
+0.0
+ 11
+5.1
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+DB9
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+3.9
+ 20
+-0.05
+ 30
+0.0
+ 11
+3.9
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+DBA
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+5.1
+ 20
+-0.05
+ 30
+0.0
+ 11
+5.1
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+DBB
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+16.15
+ 20
+6.15
+ 30
+0.0
+ 11
+17.95
+ 21
+6.15
+ 31
+0.0
+  0
+LINE
+  5
+DBC
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+16.15
+ 20
+6.2
+ 30
+0.0
+ 11
+17.95
+ 21
+6.2
+ 31
+0.0
+  0
+LINE
+  5
+DBD
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+16.15
+ 20
+6.25
+ 30
+0.0
+ 11
+17.95
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DBE
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+16.15
+ 20
+6.15
+ 30
+0.0
+ 11
+16.15
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DBF
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+17.95
+ 20
+6.15
+ 30
+0.0
+ 11
+17.95
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DC0
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+20.35
+ 20
+6.15
+ 30
+0.0
+ 11
+21.75
+ 21
+6.15
+ 31
+0.0
+  0
+LINE
+  5
+DC1
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+20.35
+ 20
+6.2
+ 30
+0.0
+ 11
+21.75
+ 21
+6.2
+ 31
+0.0
+  0
+LINE
+  5
+DC2
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+20.35
+ 20
+6.25
+ 30
+0.0
+ 11
+21.75
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DC3
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+20.35
+ 20
+6.15
+ 30
+0.0
+ 11
+20.35
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DC4
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+21.75
+ 20
+6.15
+ 30
+0.0
+ 11
+21.75
+ 21
+6.25
+ 31
+0.0
+  0
+LINE
+  5
+DC5
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+23.8
+ 20
+5.15
+ 30
+0.0
+ 11
+24.4
+ 21
+5.15
+ 31
+0.0
+  0
+LINE
+  5
+DC6
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+23.8
+ 20
+5.2
+ 30
+0.0
+ 11
+24.4
+ 21
+5.2
+ 31
+0.0
+  0
+LINE
+  5
+DC7
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+23.8
+ 20
+5.25
+ 30
+0.0
+ 11
+24.4
+ 21
+5.25
+ 31
+0.0
+  0
+LINE
+  5
+DC8
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+23.8
+ 20
+5.15
+ 30
+0.0
+ 11
+23.8
+ 21
+5.25
+ 31
+0.0
+  0
+LINE
+  5
+DC9
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+24.4
+ 20
+5.15
+ 30
+0.0
+ 11
+24.4
+ 21
+5.25
+ 31
+0.0
+  0
+LINE
+  5
+DCA
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+19.4
+ 20
+0.95
+ 30
+0.0
+ 11
+20.6
+ 21
+0.95
+ 31
+0.0
+  0
+LINE
+  5
+DCB
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+19.4
+ 20
+1.0
+ 30
+0.0
+ 11
+20.6
+ 21
+1.0
+ 31
+0.0
+  0
+LINE
+  5
+DCC
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+19.4
+ 20
+1.05
+ 30
+0.0
+ 11
+20.6
+ 21
+1.05
+ 31
+0.0
+  0
+LINE
+  5
+DCD
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+19.4
+ 20
+0.95
+ 30
+0.0
+ 11
+19.4
+ 21
+1.05
+ 31
+0.0
+  0
+LINE
+  5
+DCE
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+20.6
+ 20
+0.95
+ 30
+0.0
+ 11
+20.6
+ 21
+1.05
+ 31
+0.0
+  0
+LINE
+  5
+DCF
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+5.95
+ 20
+-7.1
+ 30
+0.0
+ 11
+5.95
+ 21
+-5.9
+ 31
+0.0
+  0
+LINE
+  5
+DD0
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+6.0
+ 20
+-7.1
+ 30
+0.0
+ 11
+6.0
+ 21
+-5.9
+ 31
+0.0
+  0
+LINE
+  5
+DD1
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+6.05
+ 20
+-7.1
+ 30
+0.0
+ 11
+6.05
+ 21
+-5.9
+ 31
+0.0
+  0
+LINE
+  5
+DD2
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+5.95
+ 20
+-7.1
+ 30
+0.0
+ 11
+6.05
+ 21
+-7.1
+ 31
+0.0
+  0
+LINE
+  5
+DD3
+330
+17
+100
+AcDbEntity
+  8
+MIM-PENCERE
+100
+AcDbLine
+ 10
+5.95
+ 20
+-5.9
+ 30
+0.0
+ 11
+6.05
+ 21
+-5.9
+ 31
+0.0
+  0
+LINE
+  5
+DD4
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbLine
+ 10
+1.7
+ 20
+-4.0
+ 30
+0.0
+ 11
+1.7
+ 21
+-2.7
+ 31
+0.0
+  0
+ARC
+  5
+DD5
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbCircle
+ 10
+1.7
+ 20
+-4.0
+ 30
+0.0
+ 40
+1.3
+100
+AcDbArc
+ 50
+0.0
+ 51
+90.0
+  0
+LINE
+  5
+DD6
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbLine
+ 10
+4.3
+ 20
+-4.0
+ 30
+0.0
+ 11
+4.3
+ 21
+-2.7
+ 31
+0.0
+  0
+ARC
+  5
+DD7
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbCircle
+ 10
+4.3
+ 20
+-4.0
+ 30
+0.0
+ 40
+1.3
+100
+AcDbArc
+ 50
+90.0
+ 51
+180.0
+  0
+LINE
+  5
+DD8
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbLine
+ 10
+6.0
+ 20
+-10.55
+ 30
+0.0
+ 11
+5.1
+ 21
+-10.55
+ 31
+0.0
+  0
+ARC
+  5
+DD9
+330
+17
+100
+AcDbEntity
+  8
+MIM-KAPI
+100
+AcDbCircle
+ 10
+6.0
+ 20
+-10.55
+ 30
+0.0
+ 40
+0.9
+100
+AcDbArc
+ 50
+90.0
+ 51
+180.0
   0
 ENDSEC
   0

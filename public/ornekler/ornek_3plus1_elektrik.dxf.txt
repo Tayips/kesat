@@ -557,7 +557,7 @@ $SPLINESEGS
   9
 $HANDSEED
   5
-869
+894
   9
 $SURFTAB1
  70
@@ -70544,6 +70544,966 @@ Mimari doğrulama yapılmadı (dışarıdan yüklenen DXF); mahal, kapı ve ısl
 0.0
 100
 AcDbText
+  0
+LINE
+  5
+86C
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+-0.05
+ 30
+0.0
+ 11
+4.2
+ 21
+-0.05
+ 31
+0.0
+  0
+LINE
+  5
+86D
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+0.0
+ 30
+0.0
+ 11
+4.2
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+86E
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+0.05
+ 30
+0.0
+ 11
+4.2
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+86F
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.8
+ 20
+-0.05
+ 30
+0.0
+ 11
+1.8
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+870
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+4.2
+ 20
+-0.05
+ 30
+0.0
+ 11
+4.2
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+871
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+1.8
+ 30
+0.0
+ 11
+-0.05
+ 21
+3.2
+ 31
+0.0
+  0
+LINE
+  5
+872
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+0.0
+ 20
+1.8
+ 30
+0.0
+ 11
+0.0
+ 21
+3.2
+ 31
+0.0
+  0
+LINE
+  5
+873
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+0.05
+ 20
+1.8
+ 30
+0.0
+ 11
+0.05
+ 21
+3.2
+ 31
+0.0
+  0
+LINE
+  5
+874
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+1.8
+ 30
+0.0
+ 11
+0.05
+ 21
+1.8
+ 31
+0.0
+  0
+LINE
+  5
+875
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+3.2
+ 30
+0.0
+ 11
+0.05
+ 21
+3.2
+ 31
+0.0
+  0
+LINE
+  5
+876
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+7.6
+ 20
+-0.05
+ 30
+0.0
+ 11
+9.4
+ 21
+-0.05
+ 31
+0.0
+  0
+LINE
+  5
+877
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+7.6
+ 20
+0.0
+ 30
+0.0
+ 11
+9.4
+ 21
+0.0
+ 31
+0.0
+  0
+LINE
+  5
+878
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+7.6
+ 20
+0.05
+ 30
+0.0
+ 11
+9.4
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+879
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+7.6
+ 20
+-0.05
+ 30
+0.0
+ 11
+7.6
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+87A
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+9.4
+ 20
+-0.05
+ 30
+0.0
+ 11
+9.4
+ 21
+0.05
+ 31
+0.0
+  0
+LINE
+  5
+87B
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.1
+ 20
+9.65
+ 30
+0.0
+ 11
+2.7
+ 21
+9.65
+ 31
+0.0
+  0
+LINE
+  5
+87C
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.1
+ 20
+9.7
+ 30
+0.0
+ 11
+2.7
+ 21
+9.7
+ 31
+0.0
+  0
+LINE
+  5
+87D
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.1
+ 20
+9.75
+ 30
+0.0
+ 11
+2.7
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+87E
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+1.1
+ 20
+9.65
+ 30
+0.0
+ 11
+1.1
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+87F
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+2.7
+ 20
+9.65
+ 30
+0.0
+ 11
+2.7
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+880
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+5.05
+ 20
+9.65
+ 30
+0.0
+ 11
+5.65
+ 21
+9.65
+ 31
+0.0
+  0
+LINE
+  5
+881
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+5.05
+ 20
+9.7
+ 30
+0.0
+ 11
+5.65
+ 21
+9.7
+ 31
+0.0
+  0
+LINE
+  5
+882
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+5.05
+ 20
+9.75
+ 30
+0.0
+ 11
+5.65
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+883
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+5.05
+ 20
+9.65
+ 30
+0.0
+ 11
+5.05
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+884
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+5.65
+ 20
+9.65
+ 30
+0.0
+ 11
+5.65
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+885
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+6.4
+ 20
+9.65
+ 30
+0.0
+ 11
+7.0
+ 21
+9.65
+ 31
+0.0
+  0
+LINE
+  5
+886
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+6.4
+ 20
+9.7
+ 30
+0.0
+ 11
+7.0
+ 21
+9.7
+ 31
+0.0
+  0
+LINE
+  5
+887
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+6.4
+ 20
+9.75
+ 30
+0.0
+ 11
+7.0
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+888
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+6.4
+ 20
+9.65
+ 30
+0.0
+ 11
+6.4
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+889
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+7.0
+ 20
+9.65
+ 30
+0.0
+ 11
+7.0
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+88A
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+8.4
+ 20
+9.65
+ 30
+0.0
+ 11
+10.0
+ 21
+9.65
+ 31
+0.0
+  0
+LINE
+  5
+88B
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+8.4
+ 20
+9.7
+ 30
+0.0
+ 11
+10.0
+ 21
+9.7
+ 31
+0.0
+  0
+LINE
+  5
+88C
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+8.4
+ 20
+9.75
+ 30
+0.0
+ 11
+10.0
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+88D
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+8.4
+ 20
+9.65
+ 30
+0.0
+ 11
+8.4
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+88E
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+10.0
+ 20
+9.65
+ 30
+0.0
+ 11
+10.0
+ 21
+9.75
+ 31
+0.0
+  0
+LINE
+  5
+88F
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+5.25
+ 30
+0.0
+ 11
+-0.05
+ 21
+5.95
+ 31
+0.0
+  0
+LINE
+  5
+890
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+0.0
+ 20
+5.25
+ 30
+0.0
+ 11
+0.0
+ 21
+5.95
+ 31
+0.0
+  0
+LINE
+  5
+891
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+0.05
+ 20
+5.25
+ 30
+0.0
+ 11
+0.05
+ 21
+5.95
+ 31
+0.0
+  0
+LINE
+  5
+892
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+5.25
+ 30
+0.0
+ 11
+0.05
+ 21
+5.25
+ 31
+0.0
+  0
+LINE
+  5
+893
+330
+17
+100
+AcDbEntity
+  8
+MIM-ALTLIK-PENCERE
+100
+AcDbLine
+ 10
+-0.05
+ 20
+5.95
+ 30
+0.0
+ 11
+0.05
+ 21
+5.95
+ 31
+0.0
   0
 ENDSEC
   0

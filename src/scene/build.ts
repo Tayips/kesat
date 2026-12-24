@@ -136,6 +136,15 @@ export function buildScene(d: Drawing): Scene {
       pts = pts.concat(s.slice(1));
     }
     path(map(m, pts), p);
+    // Kısa kirişlere bölünmüş yay (ör. blok patlatılınca) da yaydır: kapı kanadı bundan tanınır.
+    if (!closed && n > 5 && n < 200 && !b.some(k => Math.abs(k) > 1e-6)) {
+      const q = map(m, v), [A, B, C] = [q[0], q[n >> 1], q[n - 1]], bx = B[0] - A[0], by = B[1] - A[1], cx = C[0] - A[0], cy = C[1] - A[1], det = 2 * (bx * cy - by * cx), e = bx * bx + by * by, f = cx * cx + cy * cy;
+      if (Math.abs(det) > 1e-9 * (e + f)) {
+        const o: Pt = [A[0] + (cy * e - by * f) / det, A[1] + (bx * f - cx * e) / det], r = Math.hypot(A[0] - o[0], A[1] - o[1]);
+        let sweep = 0, step = 0; for (let i = 1; i < n; i++) { const [x, y, z, w] = [q[i - 1][0] - o[0], q[i - 1][1] - o[1], q[i][0] - o[0], q[i][1] - o[1]], t = Math.atan2(x * w - y * z, x * z + y * w); sweep += t; step = Math.max(step, Math.abs(t)); }
+        if (step < 0.5 && Math.abs(sweep) > 0.5 && q.every(z => Math.abs(Math.hypot(z[0] - o[0], z[1] - o[1]) - r) < r * 0.01)) { if (sweep > 0) arcItem(o, A, C, sweep, p.layer); else arcItem(o, C, A, -sweep, p.layer); }
+      }
+    }
     if (closed && n > 2 && shapes.length < 50000) shapes.push({ layer: p.layer, pts: map(m, pts) });
     ends(map(m, closed ? [...v, v[0]] : v), p.layer);
   };
