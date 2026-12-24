@@ -2,19 +2,26 @@ import type { Scene } from './scene/build.ts';
 import { inside, type Pt } from './scene/geom.ts';
 import { along, corners, detect, guessRoles, opening, within, type Kind, type Model, type Opening, type Role, type Roles, type Wall } from './model/detect.ts';
 import { furnish, FURN, outline } from './model/furniture.ts';
+import { center, findStairs, flip, footprint } from './model/stairs.ts';
+import { align, build, kotOf, levelOf, type Part, type Storey } from './model/storeys.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
 import type { View } from './view/view.ts';
 
 export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column';
-interface Sel { type: 'wall' | 'opening' | 'column' | 'item'; i: number; o?: Opening }
-interface Saved { roles: Record<Role, string[]>; plan: number; model: Model }
+interface Sel { type: 'wall' | 'opening' | 'column' | 'item' | 'stair'; i: number; o?: Opening }
+/** models: elle değiştirilen planlar. level: planın kullanıcı seçtiği katı (null: binaya dahil değil). nudge: hizaya elle eklenen kaydırma. */
+interface Place { level: Record<number, number | null>; nudge: Record<number, Pt> }
+interface Saved { roles: Record<Role, string[]>; plan: number; model?: Model; models?: Record<number, Model>; place?: Place }
+interface State { models: Record<number, Model>; roles: Roles; plan: number; place: Place }
 interface Drag { kind: 'a' | 'b' | 'opening'; wall: Wall; o?: Opening; grab: number; before: string; moved: boolean }
 
 const ROLE: [Role, string][] = [['wall', 'Duvar'], ['door', 'Kapı'], ['window', 'Pencere'], ['column', 'Kolon']];
-const COLOR = { wall: '#1b3f9c', door: '#c2560c', window: '#0a93b8', gap: '#7a6a00', column: '#5d6679', item: '#7d5ba6', sel: '#e3342f' };
+const COLOR = { wall: '#1b3f9c', door: '#c2560c', window: '#0a93b8', gap: '#7a6a00', column: '#5d6679', item: '#7d5ba6', stair: '#a8641f', sel: '#e3342f' };
 const HINT: Record<EditTool, string> = { select: '', wall: 'Duvarın başına, sonra sonuna tıklayın', door: 'Kapının ortası için duvara tıklayın', window: 'Pencerenin ortası için duvara tıklayın', column: 'Kolonun ortasına tıklayın' };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const el = <K extends keyof HTMLElementTagNameMap>(t: K, text = '', props: Record<string, unknown> = {}): HTMLElementTagNameMap[K] => { const e = document.createElement(t); if (text) e.textContent = text; Object.assign(e, props); return e; };
+
+export const levelName = (l: number) => (l === 99 ? 'Çatı katı' : l === 0 ? 'Zemin kat' : l === -1 ? 'Bodrum' : l < 0 ? `${-l}. bodrum` : `${l}. kat`);
 
 export class Editor {
   model: Model = { height: 2.8, walls: [], columns: [], single: false };
@@ -22,7 +29,9 @@ export class Editor {
   tool: EditTool = 'select';
   private scene!: Scene; private k = 1; private key = '';
   private roles: Roles = { wall: [], door: [], window: [], column: [] };
-  private full!: Model; private list: Plan[] = []; private plan = 0; private labels: Label[] = [];
+  private full!: Model; private list: Plan[] = []; plan = 0; private labels: Label[] = [];
+  private models: Record<number, Model> = {}; private place: Place = { level: {}, nudge: {} }; private high: Record<number, number> = {}; private hit = false;
+  private raw = new Map<number, Model>(); private floors = new Map<number, Floor>(); private aligned = new Map<string, Pt>();
   private undoStack: string[] = []; private sel: Sel | null = null; private drag: Drag | null = null;
   private start0: Pt | null = null; private hover: Pt | null = null;
 
@@ -31,40 +40,64 @@ export class Editor {
   open(scene: Scene, name: string, k: number) {
     this.scene = scene; this.k = k; this.key = `kesat.model.${name}|${scene.segs.length}|${k}`;
     this.labels = scene.texts.flatMap(t => t.lines.slice(0, 1).map((text): Label => ({ text, at: [t.m[4] * k, t.m[5] * k], size: Math.hypot(t.m[2], t.m[3]) * k })));
-    this.undoStack = []; this.sel = null;
+    this.undoStack = []; this.sel = null; this.models = {}; this.place = { level: {}, nudge: {} };
     let saved: Saved | null = null;
     try { saved = JSON.parse(localStorage.getItem(this.key) ?? 'null') as Saved | null; } catch { /* depolama kapalı */ }
     if (saved) {
       const names = saved.roles, ids = (r: Role) => names[r].map(n => scene.layers.findIndex(l => l.name === n)).filter(i => i >= 0);
       this.roles = { wall: ids('wall'), door: ids('door'), window: ids('window'), column: ids('column') };
-      this.redetect(false); this.plan = Math.min(saved.plan, this.list.length - 1); this.model = saved.model; this.model.items ??= this.planItems(); this.commit(true);
-    } else { this.roles = guessRoles(scene, k); this.redetect(true); }
+      this.redetect(); this.plan = Math.min(saved.plan, this.list.length - 1); this.place = saved.place ?? this.place; this.models = saved.models ?? (saved.model ? { [this.plan]: saved.model } : {});
+      for (const [i, m] of Object.entries(this.models)) { const r = this.extract(Number(i)); m.items ??= r.items; m.stairs ??= r.stairs; }
+    } else { this.roles = guessRoles(scene, k); this.redetect(); this.plan = this.first(); }
+    this.hit = !!saved; this.model = this.get(this.plan); this.commit(true);
   }
-  private redetect(pick: boolean) {
-    this.full = detect(this.scene, this.k, this.roles, this.model.height || 2.8);
-    this.full.items = furnish(this.scene, this.k, this.full);
-    this.list = plans(this.full, this.labels);
-    if (pick) { this.plan = this.list.reduce((b, p, i) => (b < 0 || p.length > this.list[b].length ? i : b), -1); this.take(); }
+  private redetect() {
+    this.full = detect(this.scene, this.k, this.roles);
+    this.full.items = furnish(this.scene, this.k, this.full); this.full.stairs = findStairs(this.scene, this.k, this.full);
+    this.list = plans(this.full, this.labels); this.raw.clear(); this.floors.clear(); this.aligned.clear();
+    // Kat yükseklikleri: ardışık katların kot farkı
+    this.high = {}; const s = this.stack(); let last = 0;
+    s.forEach(({ plan }, i) => { const a = kotOf(this.list[plan], this.labels), n = s[i + 1], b = n ? kotOf(this.list[n.plan], this.labels) : null, h = a !== null && b !== null ? Math.round((b - a) * 100) / 100 : 0; if (h >= 2.2 && h <= 6.5) last = this.high[plan] = h; else if (last && !n) this.high[plan] = last; });
   }
-  private planItems() { const p = this.list[this.plan], all = this.full.items ?? []; return structuredClone(p ? all.filter(i => inPlan(p, i.at)) : all); }
-  private take() {
-    const p = this.list[this.plan];
-    this.model = structuredClone({ ...this.full, height: this.model.height, walls: p ? this.full.walls.filter(w => corners(w).every(q => inPlan(p, q))) : this.full.walls, columns: p ? this.full.columns.filter(c => c.pts.some(q => inPlan(p, q))) : this.full.columns, items: this.planItems() });
-    this.sel = null; this.commit(true);
+  /** İlk gösterilecek plan: binanın zemin katı, bina yoksa en çok duvarı olan. */
+  private first() { const s = this.stack(), g = s.find(q => q.level >= 0) ?? s[0]; return g ? g.plan : this.list.reduce((b, p, i) => (b < 0 || p.length > this.list[b].length ? i : b), -1); }
+  /** Binayı oluşturan planlar, alttan üste. Aynı kat iki kez çizilmişse duvarı çok olan alınır. */
+  stack(): { plan: number; level: number; name: string }[] {
+    const by = new Map<number, number>();
+    this.list.forEach((p, i) => { const own = this.place.level[i], l = own !== undefined ? own : levelOf(p.name); if (l === null) return; const j = by.get(l); if (j === undefined || (this.place.level[j] === undefined && (own !== undefined || p.length > this.list[j].length))) by.set(l, i); });
+    return by.size < 2 ? [] : [...by].sort((a, b) => a[0] - b[0]).map(([level, plan]) => ({ level, plan, name: this.list[plan].name || levelName(level) }));
   }
-  private remember(before = this.state()) { this.undoStack.push(before); if (this.undoStack.length > 100) this.undoStack.shift(); }
-  private state() { return JSON.stringify({ model: this.model, roles: this.roles, plan: this.plan }); }
+  private get(i: number): Model { return this.models[i] ?? structuredClone(this.extract(i)); }
+  private offset(a: number, b: number): Pt { const k = `${a},${b}`; let o = this.aligned.get(k); if (!o) this.aligned.set(k, o = align(this.extract(a), this.extract(b))); return o; }
+  /** 3B'de gösterilecek katlar. Seçili plan binanın parçası değilse yalnız o plan. */
+  storeys(items = true): Storey[] {
+    const s = this.stack(), list = s.some(q => q.plan === this.plan) ? s : [{ plan: this.plan, level: 0, name: this.list[this.plan]?.name ?? '' }], at: Pt = [0, 0];
+    return build(list.map((q, i): Part => {
+      if (i) { const o = this.offset(list[i - 1].plan, q.plan), n = this.place.nudge[q.plan] ?? [0, 0]; at[0] += o[0] + n[0]; at[1] += o[1] + n[1]; }
+      const model = q.plan === this.plan ? this.model : this.get(q.plan); let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);
+      if (!floor) this.floors.set(q.plan, floor = rooms(model, this.labels));
+      return { ...q, model: items ? model : { ...model, items: [] }, floor, at: [at[0], at[1]] };
+    }));
+  }
+  setPlan(i: number) { if (i === this.plan) return; this.floors.set(this.plan, this.floor); this.plan = i; this.model = this.get(i); this.sel = null; this.commit(true); }
+  private extract(i: number): Model {
+    const old = this.raw.get(i); if (old) return old;
+    const p = this.list[i], m = structuredClone({ ...this.full, height: this.high[i] ?? 2.8, walls: p ? this.full.walls.filter(w => corners(w).every(q => inPlan(p, q))) : this.full.walls, columns: p ? this.full.columns.filter(c => c.pts.some(q => inPlan(p, q))) : this.full.columns, items: p ? this.full.items!.filter(q => inPlan(p, q.at)) : this.full.items, stairs: p ? this.full.stairs!.filter(q => inPlan(p, center(q))) : this.full.stairs });
+    this.raw.set(i, m); return m;
+  }
+  private remember(before = this.state()) { this.undoStack.push(before); if (this.undoStack.length > 100) this.undoStack.shift(); this.models[this.plan] = this.model; }
+  private state() { return JSON.stringify({ models: this.models, roles: this.roles, plan: this.plan, place: this.place } satisfies State); }
   undo() {
     const s = this.undoStack.pop(); if (!s) return;
-    const p = JSON.parse(s) as { model: Model; roles: Roles; plan: number }, same = JSON.stringify(p.roles) === JSON.stringify(this.roles);
-    this.roles = p.roles; if (!same) this.redetect(false);
-    this.plan = p.plan; this.model = p.model; this.sel = null; this.commit(false);
+    const p = JSON.parse(s) as State, same = JSON.stringify(p.roles) === JSON.stringify(this.roles);
+    this.roles = p.roles; this.models = p.models; this.place = p.place; if (!same) this.redetect(); this.floors.clear();
+    this.plan = p.plan; this.model = this.get(p.plan); this.sel = null; this.commit(false);
   }
   /** Değişikliği odalara, panele, 3B'ye ve tarayıcı belleğine yansıtır. */
   private commit(refit: boolean) {
     this.floor = rooms(this.model, this.labels);
     const n = (r: Role) => this.roles[r].map(i => this.scene.layers[i].name);
-    try { if (this.undoStack.length) localStorage.setItem(this.key, JSON.stringify({ roles: { wall: n('wall'), door: n('door'), window: n('window'), column: n('column') }, plan: this.plan, model: this.model } satisfies Saved)); } catch { /* yer yok ya da kapalı */ }
+    try { if (this.undoStack.length || this.hit) localStorage.setItem(this.key, JSON.stringify({ roles: { wall: n('wall'), door: n('door'), window: n('window'), column: n('column') }, plan: this.plan, models: this.models, place: this.place } satisfies Saved)); else localStorage.removeItem(this.key); } catch { /* yer yok ya da kapalı */ }
     this.panel(); this.changed(refit); this.view.draw();
   }
   /** Seçili planın çizim birimindeki sınırı. */
@@ -94,7 +127,7 @@ export class Editor {
   /** true: kaydırma yerine düzenleme başladı. */
   down(x: number, y: number, r: number): boolean {
     if (this.tool !== 'select' || !this.sel) return false;
-    const w = this.model.walls[this.sel.i]; if (this.sel.type === 'column' || this.sel.type === 'item' || !w) return false;
+    const w = this.model.walls[this.sel.i]; if ((this.sel.type !== 'wall' && this.sel.type !== 'opening') || !w) return false;
     const near = (p: Pt) => { const q = this.s(p); return Math.hypot(q[0] - x, q[1] - y) < r; };
     const p = this.m(this.view.toWorld(x, y)), before = this.state();
     if (this.sel.type === 'wall') { const kind = near(w.a) ? 'a' : near(w.b) ? 'b' : null; if (!kind) return false; this.drag = { kind, wall: w, grab: 0, before, moved: false }; return true; }
@@ -139,7 +172,7 @@ export class Editor {
       const items = this.model.items ?? [], hit = items.map((q, j) => ({ j, s: q.w * q.d, in: inside(outline(q), p[0], p[1]) })).filter(q => q.in).sort((a, b) => a.s - b.s)[0];
       if (c >= 0) this.sel = { type: 'column', i: c };
       else if (hit && (i < 0 || !within(this.model.walls[i], p))) this.sel = { type: 'item', i: hit.j };
-      else if (i < 0) this.sel = null;
+      else if (i < 0) { const st = (this.model.stairs ?? []).findIndex(q => footprint(q).some(f => inside(f, p[0], p[1]))); this.sel = st < 0 ? null : { type: 'stair', i: st }; }
       else { const w = this.model.walls[i], q = along(w, p), o = w.openings.find(z => q.s >= z.s && q.s <= z.s + z.w); this.sel = o ? { type: 'opening', i, o } : { type: 'wall', i }; }
       this.inspector(); this.view.draw(); return;
     }
@@ -167,6 +200,7 @@ export class Editor {
     if (!this.sel) return; this.remember();
     if (this.sel.type === 'column') this.model.columns.splice(this.sel.i, 1);
     else if (this.sel.type === 'item') this.model.items!.splice(this.sel.i, 1);
+    else if (this.sel.type === 'stair') this.model.stairs!.splice(this.sel.i, 1);
     else if (this.sel.type === 'wall') this.model.walls.splice(this.sel.i, 1);
     else { const w = this.model.walls[this.sel.i]; w.openings = w.openings.filter(o => o !== this.sel!.o); }
     this.sel = null; this.commit(false);
@@ -176,6 +210,14 @@ export class Editor {
   overlay(c: CanvasRenderingContext2D) {
     const shape = (p: Pt[], fill: string, stroke = '', w = 1.5) => { c.beginPath(); p.forEach((q, i) => { const [x, y] = this.s(q); if (i) c.lineTo(x, y); else c.moveTo(x, y); }); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = w; c.stroke(); } };
     const piece = (w: Wall, s0: number, s1: number, grow = 0): Pt[] => { const l = along(w, w.a).l, u = (s: number): Pt => [w.a[0] + (w.b[0] - w.a[0]) * s / l, w.a[1] + (w.b[1] - w.a[1]) * s / l]; return corners({ ...w, a: u(s0), b: u(s1), t: Math.max(w.t + grow, 4 / this.view.scale * this.k) }); };
+    (this.model.stairs ?? []).forEach((q, i) => {
+      const on = this.sel?.type === 'stair' && this.sel.i === i;
+      for (const f of footprint(q)) shape(f, COLOR.stair + (on ? '70' : '30'), on ? COLOR.sel : COLOR.stair, on ? 3 : 1.5);
+      // Çıkış yönü: ilk kolun altından son kolun üstüne ok
+      const pts = q.flights.flatMap((f): Pt[] => [f.a, f.b]).map(p => this.s(p)), [x, y] = pts[pts.length - 1], [u, v] = pts[pts.length - 2], a = Math.atan2(y - v, x - u);
+      c.beginPath(); pts.forEach((p, j) => (j ? c.lineTo(...p) : c.moveTo(...p))); for (const e of [2.6, -2.6]) { c.moveTo(x, y); c.lineTo(x + Math.cos(a + e) * 13, y + Math.sin(a + e) * 13); }
+      c.strokeStyle = on ? COLOR.sel : COLOR.stair; c.lineWidth = 3; c.stroke();
+    });
     (this.model.items ?? []).forEach((q, i) => { const on = this.sel?.type === 'item' && this.sel.i === i; shape(outline(q), COLOR.item + (on ? '80' : '38'), on ? COLOR.sel : COLOR.item, on ? 3 : 1.5); });
     this.model.walls.forEach((w, i) => {
       const l = along(w, w.a).l, on = this.sel?.type === 'wall' && this.sel.i === i;
@@ -197,11 +239,19 @@ export class Editor {
     const sel = $<HTMLSelectElement>('plan');
     sel.replaceChildren(...this.list.map((p, i) => new Option(p.name || `Plan ${i + 1}`, String(i))), new Option('Bütün çizim', '-1'));
     sel.value = String(this.plan);
-    sel.onchange = () => { this.remember(); this.plan = Number(sel.value); this.take(); };
+    sel.onchange = () => this.setPlan(Number(sel.value));
+    const lv = $<HTMLSelectElement>('level'), S = this.stack(), pos = S.findIndex(q => q.plan === this.plan), own = this.place.level[this.plan], cur = own !== undefined ? own : levelOf(this.list[this.plan]?.name ?? '');
+    lv.replaceChildren(new Option('Binaya dahil değil', ''), ...[-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99].concat(cur !== null && (cur < -3 || (cur > 10 && cur !== 99)) ? [cur] : []).map(v => new Option(levelName(v), String(v)))); lv.value = cur === null ? '' : String(cur); lv.disabled = this.plan < 0;
+    lv.onchange = () => { this.remember(); this.place.level[this.plan] = lv.value === '' ? null : Number(lv.value); this.commit(true); };
+    $('shift').hidden = pos < 1;
+    ([['dx', 0], ['dy', 1]] as const).forEach(([id, a]) => {
+      const e = $<HTMLInputElement>(id), v = this.place.nudge[this.plan] ?? [0, 0]; e.value = String(Math.round(v[a] * 100));
+      e.onchange = () => { const q = Number(e.value) / 100; if (!Number.isFinite(q)) return; this.remember(); const w: Pt = [...(this.place.nudge[this.plan] ?? [0, 0])]; w[a] = q; this.place.nudge[this.plan] = w; this.commit(false); };
+    });
     const h = $<HTMLInputElement>('height'); h.value = String(Math.round(this.model.height * 100));
     h.onchange = () => { const v = Number(h.value) / 100; if (v >= 2 && v <= 10) { this.remember(); this.model.height = v; this.commit(false); } else h.value = String(Math.round(this.model.height * 100)); };
     const n = (k: Kind) => this.model.walls.reduce((s, w) => s + w.openings.filter(o => o.kind === k).length, 0), R = this.floor.rooms.filter(r => r.area > 0.8);
-    $('stats').textContent = `${this.model.walls.length} duvar, ${n('door')} kapı, ${n('window')} pencere` + (this.model.columns.length ? `, ${this.model.columns.length} kolon` : '') + (this.model.items?.length ? `, ${this.model.items.length} eşya` : '') + (R.length ? `. ${R.length} kapalı oda, ${R.reduce((s, r) => s + r.area, 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m².` : '.');
+    $('stats').textContent = `${this.model.walls.length} duvar, ${n('door')} kapı, ${n('window')} pencere` + (this.model.columns.length ? `, ${this.model.columns.length} kolon` : '') + (this.model.items?.length ? `, ${this.model.items.length} eşya` : '') + (this.model.stairs?.length ? `, ${this.model.stairs.length} merdiven` : '') + (R.length ? `. ${R.length} kapalı oda, ${R.reduce((s, r) => s + r.area, 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m².` : '.');
     const warn = !this.model.walls.length ? 'Duvar bulunamadı. Aşağıdan duvarların çizildiği katmanı seçin ya da duvarları elle çizin.' : !R.length ? 'Kapalı oda yok: duvarlarda açık kalan yerler olabilir.' : this.model.single ? 'Duvarlar tek çizgi çizilmiş. Kalınlık 10 cm varsayıldı.' : '';
     $('warn').textContent = warn; $('warn').hidden = !warn;
     $<HTMLButtonElement>('undo').disabled = !this.undoStack.length;
@@ -213,13 +263,15 @@ export class Editor {
       add.onchange = () => this.role(r, [...this.roles[r], Number(add.value)]);
       row.append(add); return row;
     }));
-    $('reset').onclick = () => { this.remember(); this.redetect(true); };
+    $('reset').onclick = () => { this.remember(); delete this.models[this.plan]; this.model = this.get(this.plan); this.sel = null; this.commit(true); };
     this.inspector();
   }
   private role(r: Role, ids: number[]) {
     this.remember();
     for (const [q] of ROLE) if (q !== r) this.roles[q] = this.roles[q].filter(i => !ids.includes(i));
-    this.roles[r] = ids; this.redetect(true);
+    this.roles[r] = ids; const at = this.list[this.plan]?.box; this.models = {}; this.redetect();
+    // Katmanlar değişince plan sırası değişebilir: aynı yerdeki planda kal.
+    const mid: Pt = at ? [(at[0] + at[2]) / 2, (at[1] + at[3]) / 2] : [0, 0], j = at ? this.list.findIndex(p => inPlan(p, mid)) : -1; this.plan = j >= 0 ? j : this.first(); this.model = this.get(this.plan); this.sel = null; this.commit(true);
   }
   private inspector() {
     const box = $('inspect'), s = this.sel; box.replaceChildren(); box.hidden = !s; if (!s) return;
@@ -230,6 +282,11 @@ export class Editor {
     };
     const act = (name: string, f: () => void, cls = '') => { const b = el('button', name, { className: cls }); b.onclick = f; box.append(b); };
     if (s.type === 'column') box.append(el('h3', 'Kolon'));
+    else if (s.type === 'stair') {
+      const q = this.model.stairs![s.i]; box.append(el('h3', `Merdiven, ${q.flights.reduce((n, f) => n + f.n, 0)} basamak`));
+      if (!q.arrow) box.append(el('p', 'Çizimde çıkış oku yok, yön varsayıldı.'));
+      act('Çıkış yönünü çevir', () => { this.remember(); this.model.stairs![s.i] = { ...flip(q), arrow: true }; this.commit(false); });
+    }
     else if (s.type === 'item') {
       const q = this.model.items![s.i]; box.append(el('h3', FURN[q.kind].name));
       const t = el('select', '', { ariaLabel: 'Tür' }); t.append(...Object.entries(FURN).map(([v, f]) => new Option(f.name, v))); t.value = q.kind;

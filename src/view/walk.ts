@@ -1,7 +1,8 @@
 import * as T from 'three';
-import { corners, type Model } from '../model/detect.ts';
-import type { Floor } from '../model/rooms.ts';
-import { BODY, clearance, ray, ground, resolve, solids, walk, type Solids } from '../model/solid.ts';
+import { corners } from '../model/detect.ts';
+import { footprint } from '../model/stairs.ts';
+import type { Storey } from '../model/storeys.ts';
+import { BODY, building, ceiling, clearance, ground, ray, resolve, walk, type Solids } from '../model/solid.ts';
 import { outline } from '../model/furniture.ts';
 import { inside, type Pt } from '../scene/geom.ts';
 import type { View3 } from './three.ts';
@@ -55,10 +56,10 @@ export class Walker {
   pos: Pt = [0, 0]; private z = 0; private vz = 0; private yaw = 0; private pitch = -0.2; private face = 0; private speed = 0;
   private dist = 3; private near = 3; private first = false;
   private keys = new Set<string>(); private stick: Pt = [0, 0]; private raf = 0; private last = 0; private tick = 0;
-  private av = new Avatar(); private solid: Solids = { blocks: [], posts: [] }; private model!: Model; private floor!: Floor; private home: { p: Pt; yaw: number } = { p: [0, 0], yaw: 0 };
-  private map: { x: number; y: number; k: number; bg: HTMLCanvasElement } | null = null; private range = 100;
+  private av = new Avatar(); private solid: Solids = { blocks: [], posts: [] }; private list: Storey[] = []; private cur = 0; private home: { p: Pt; z: number; yaw: number } = { p: [0, 0], z: 0, yaw: 0 };
+  private map: { x: number; y: number; k: number; bg: HTMLCanvasElement } | null = null; private range = 100; private floorZ = 0;
 
-  constructor(private v: View3, private hud: { room: HTMLElement; gap: HTMLElement; map: HTMLCanvasElement; stick: HTMLElement; jump: HTMLElement; help: HTMLElement }) {
+  constructor(private v: View3, private hud: { room: HTMLElement; gap: HTMLElement; map: HTMLCanvasElement; stick: HTMLElement; jump: HTMLElement; help: HTMLElement; level: (i: number) => void }) {
     const el = v.r.domElement, drags = new Map<number, Pt>();
     const look = (dx: number, dy: number, k: number) => { this.yaw -= dx * k; this.pitch = Math.max(-1.2, Math.min(1.1, this.pitch - dy * k)); };
     el.addEventListener('pointerdown', e => { if (!this.on) return; el.setPointerCapture(e.pointerId); drags.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -86,13 +87,18 @@ export class Walker {
   toggleView() { this.first = !this.first; }
   private jump() { if (this.z <= ground(this.solid, this.pos, this.z) + 1e-3 && this.vz <= 0) this.vz = JUMP; }
   /** Bir noktaya ışınlar; duvarın içine denk gelirse yanına koyar. */
-  go(p: Pt) { this.pos = resolve(this.solid, p, 0); this.z = this.vz = 0; }
-  reset() { this.pos = [...this.home.p]; this.yaw = this.face = this.home.yaw; this.pitch = -0.2; this.z = this.vz = 0; this.near = this.dist; }
+  go(p: Pt, z = this.list[this.cur].z) { this.pos = resolve(this.solid, p, z); this.z = ground(this.solid, this.pos, z); this.vz = 0; this.storey(); }
+  reset() { this.pos = [...this.home.p]; this.yaw = this.face = this.home.yaw; this.pitch = -0.2; this.z = this.home.z; this.vz = 0; this.near = this.dist; this.storey(); }
+  /** Seçilen katın en geniş yerine geçer. */
+  level(i: number) { const s = this.spawn(i); this.pos = s.p; this.z = s.z; this.vz = 0; this.yaw = this.face = s.yaw; this.near = this.dist; this.storey(); }
+  /** Bulunulan kat değişince harita da değişir. */
+  private storey(force = false) { let i = 0; this.list.forEach((f, k) => { if (f.z <= this.z + 0.35) i = k; }); if (i === this.cur && !force) return; this.cur = i; this.drawMap(); this.hud.level(i); }
 
-  start(m: Model, floor: Floor, fresh: boolean) {
-    this.stop(); this.model = m; this.floor = floor; this.solid = solids(m);
-    this.v.indoor(true); this.v.scene.add(this.av.root); this.drawMap();
-    if (fresh) { this.home = this.spawn(); this.reset(); } else this.go(this.pos);
+  start(list: Storey[], fresh: boolean) {
+    this.stop(); this.list = list; this.solid = building(list); this.cur = Math.min(this.cur, list.length - 1);
+    this.v.indoor(true); this.v.scene.add(this.av.root);
+    if (fresh) { this.home = this.spawn(Math.max(0, list.findIndex(f => f.z >= 0))); this.reset(); } else this.go(this.pos, this.z);
+    this.storey(true);
     this.last = performance.now(); this.v.swing(() => 0, 1);
     const loop = (t: number) => { this.raf = requestAnimationFrame(loop); const dt = Math.min(0.05, (t - this.last) / 1000); this.last = t; if (!document.hidden) this.step(dt); };
     this.raf = requestAnimationFrame(loop);
@@ -100,21 +106,21 @@ export class Walker {
   stop() { if (!this.raf) return; cancelAnimationFrame(this.raf); this.raf = 0; this.keys.clear(); this.stick = [0, 0]; this.v.scene.remove(this.av.root); this.v.indoor(false); if (document.pointerLockElement) document.exitPointerLock(); }
 
   /** En büyük odanın eşyasız en geniş yerinde, en uzun görüşe dönük başlar. */
-  private spawn(): { p: Pt; yaw: number } {
-    const R = this.floor.rooms, big = R.reduce((b, r, i) => (b < 0 || r.area > R[b].area ? i : b), -1);
+  private spawn(level: number): { p: Pt; z: number; yaw: number } {
+    const f = this.list[level], R = f.floor.rooms, z = f.z, big = R.reduce((b, r, i) => (b < 0 || r.area > R[b].area ? i : b), -1);
     let p: Pt = [0, 0], best = -1;
-    for (const [x0, y0, x1, y1, r] of this.floor.rects) if (big < 0 || r === big) for (let x = x0 + Math.min(0.25, (x1 - x0) / 2); x < x1; x += 0.5) for (let y = y0 + Math.min(0.25, (y1 - y0) / 2); y < y1; y += 0.5) {
-      if (this.solid.posts.some(q => inside(q.pts, x, y))) continue;
-      let s = 4; for (let i = 0; i < 12 && s > best; i++) s = Math.min(s, ray(this.solid, [x, y, 0.3], [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6), 0], s));
+    for (const [x0, y0, x1, y1, r] of f.slab) if (big < 0 || r === big) for (let x = x0 + Math.min(0.25, (x1 - x0) / 2); x < x1; x += 0.5) for (let y = y0 + Math.min(0.25, (y1 - y0) / 2); y < y1; y += 0.5) {
+      if (this.solid.posts.some(q => q.h1 > z + 0.05 && (q.h0 ?? 0) < z + BODY.height && inside(q.pts, x, y))) continue;
+      let s = 4; for (let i = 0; i < 12 && s > best; i++) s = Math.min(s, ray(this.solid, [x, y, z + 0.3], [Math.cos(i * Math.PI / 6), Math.sin(i * Math.PI / 6), 0], s));
       if (s > best) { best = s; p = [x, y]; }
     }
-    if (big < 0 && this.model.walls.length) { const c = this.model.walls.flatMap(corners); p = [Math.min(...c.map(q => q[0])) - 2, Math.min(...c.map(q => q[1])) - 2]; }
-    p = resolve(this.solid, p, 0);
+    if (big < 0 && f.model.walls.length) { const c = f.model.walls.flatMap(corners); p = [Math.min(...c.map(q => q[0])) - 2, Math.min(...c.map(q => q[1])) - 2]; }
+    p = resolve(this.solid, p, z);
     let yaw = 0, far = -1;
-    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, l = ray(this.solid, [p[0], p[1], 1.5], [-Math.sin(a), Math.cos(a), 0], 30); if (l > far + 0.01) { far = l; yaw = a; } }
-    return { p, yaw };
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, l = ray(this.solid, [p[0], p[1], z + 1.5], [-Math.sin(a), Math.cos(a), 0], 30); if (l > far + 0.01) { far = l; yaw = a; } }
+    return { p, z, yaw };
   }
-  private room(): number { const [x, y] = this.pos; const r = this.floor.rects.find(q => x >= q[0] && x < q[2] && y >= q[1] && y < q[3]); return r ? r[4] : -2; }
+  private room(): number { const f = this.list[this.cur], x = this.pos[0] - f.at[0], y = this.pos[1] - f.at[1], r = f.floor.rects.find(q => x >= q[0] && x < q[2] && y >= q[1] && y < q[3]); return r ? r[4] : -2; }
 
   step(dt: number) {
     const k = (a: string, b: string) => (this.keys.has(a) || this.keys.has(b) ? 1 : 0);
@@ -133,11 +139,13 @@ export class Walker {
       this.pos = [Math.max(-this.range, Math.min(this.range, this.pos[0])), Math.max(-this.range, Math.min(this.range, this.pos[1]))];
       real = dt ? Math.hypot(this.pos[0] - old[0], this.pos[1] - old[1]) / dt : 0;
     }
-    const floor = ground(this.solid, this.pos, this.z);
-    if (this.z > floor || this.vz > 0) { this.vz -= G * dt; this.z += this.vz * dt; const top = this.room() >= -1 ? this.model.height - BODY.height - 0.11 : Infinity; if (this.z > top) { this.z = Math.max(0, top); this.vz = Math.min(0, this.vz); } if (this.z <= floor) { this.z = floor; this.vz = 0; } } else this.z = floor;
+    const was = this.floorZ, floor = this.floorZ = ground(this.solid, this.pos, this.z);
+    if (this.vz <= 0 && this.z <= was + 0.02 && this.z > floor && this.z - floor < 0.3) this.z = floor; // basamaktan inerken yere basılı kalır
+    if (this.z > floor || this.vz > 0) { this.vz -= G * dt; this.z += this.vz * dt; const top = ceiling(this.solid, this.pos, this.z) - BODY.height - 0.05; if (this.z > top) { this.z = Math.max(floor, top); this.vz = Math.min(0, this.vz); } if (this.z <= floor) { this.z = floor; this.vz = 0; } } else this.z = floor;
+    this.storey();
     const [x, y] = this.pos;
     this.av.root.position.set(x, this.z, -y); this.av.root.rotation.y = this.face; this.av.pose(Math.min(real, this.speed), this.z - floor, dt);
-    this.v.swing(l => { const m = [l.at[0] + Math.cos(l.shut) * l.w / 2, l.at[1] + Math.sin(l.shut) * l.w / 2]; return Math.hypot(m[0] - x, m[1] - y) < 1.5 ? 1 : 0; }, dt * 2.6);
+    this.v.swing(l => { const m = [l.at[0] + Math.cos(l.shut) * l.w / 2, l.at[1] + Math.sin(l.shut) * l.w / 2]; return Math.hypot(m[0] - x, m[1] - y) < 1.5 && Math.abs(l.z - this.z) < 1.2 ? 1 : 0; }, dt * 2.6);
     this.camera(dt); this.v.render();
     this.tick += dt; if (this.tick > 0.1) { this.tick = 0; this.info(); }
     this.marker();
@@ -149,28 +157,28 @@ export class Walker {
     // Omuz üstü bakış: kamera sağa kayar, duvara gelince karaktere yaklaşır.
     const side = Math.max(0, Math.min(0.32, ray(this.solid, [x, y, eye], [c, s, 0], 0.6, 0.02) - 0.15)), px = x + c * side, py = y + s * side, back: [number, number, number] = [-look[0], -look[1], -look[2]];
     let d = Math.max(0.05, ray(this.solid, [px, py, eye], back, this.dist + 0.1, 0.1) - 0.1);
-    if (back[2] < 0) d = Math.min(d, (eye - 0.15) / -back[2]);
-    if (back[2] > 0 && this.room() >= -1) d = Math.min(d, Math.max(0.05, (this.model.height - 0.18 - eye) / back[2]));
+    if (back[2] < 0) d = Math.min(d, (eye - (this.z < -0.1 ? this.list[0].z : 0) - 0.15) / -back[2]);
     this.near = d < this.near ? d : this.near + (d - this.near) * Math.min(1, dt * 5);
     this.av.visible(this.near > 0.55);
     cam.position.set(px + back[0] * this.near, eye + back[2] * this.near, -(py + back[1] * this.near)); cam.lookAt(px + look[0] * 4, eye + look[2] * 4, -(py + look[1] * 4));
   }
   private info() {
-    const id = this.room(), r = id >= 0 ? this.floor.rooms[id] : null, g = clearance(this.solid, this.pos, this.z + 0.3);
+    const id = this.room(), r = id >= 0 ? this.list[this.cur].floor.rooms[id] : null, g = clearance(this.solid, this.pos, this.z + 0.3);
     this.hud.room.textContent = r ? `${r.name || 'Oda'}, ${nf(r.area, 1)} m²` : id === -1 ? 'Kapı aralığı' : 'Dışarısı';
     this.hud.gap.textContent = g < 2 ? `Geçiş genişliği ${nf(g)} m` : ''; this.hud.gap.classList.toggle('bad', g < NARROW - 0.005);
   }
   private drawMap() {
-    const c = this.hud.map, p = this.model.walls.flatMap(corners).concat(this.model.columns.flatMap(q => q.pts)); if (!p.length) { this.map = null; return; }
+    const S = this.list[this.cur], M = S.model, [ox, oy] = S.at, c = this.hud.map, p = this.list.flatMap(f => f.model.walls.flatMap(corners).concat(f.model.columns.flatMap(q => q.pts)).map((q): Pt => [q[0] + f.at[0], q[1] + f.at[1]])); if (!p.length) { this.map = null; return; }
     const xs = p.map(q => q[0]), ys = p.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min(c.width / (x1 - x0 + 2.4), c.height / (y1 - y0 + 2.4));
     this.range = Math.max(...[x0, x1, y0, y1].map(Math.abs)) + 40;
     const bg = document.createElement('canvas'); bg.width = c.width; bg.height = c.height;
     const m = this.map = { x: (x0 + x1) / 2 - c.width / 2 / k, y: (y0 + y1) / 2 + c.height / 2 / k, k, bg }, g = bg.getContext('2d')!;
-    const poly = (q: Pt[], f: string) => { g.fillStyle = f; g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo((x - m.x) * k, (m.y - y) * k) : g.moveTo((x - m.x) * k, (m.y - y) * k))); g.fill(); };
-    g.fillStyle = '#ffffff'; for (const [a, b, d, e] of this.floor.rects) g.fillRect((a - m.x) * k, (m.y - e) * k, (d - a) * k + 0.6, (e - b) * k + 0.6);
-    for (const i of this.model.items ?? []) if (!i.on) poly(outline(i), '#cfd6e4');
-    for (const w of this.model.walls) { poly(corners({ ...w, t: Math.max(w.t, 2 / k) }), '#1b3f9c'); const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]); for (const o of w.openings) { const u = (s: number): Pt => [w.a[0] + (w.b[0] - w.a[0]) * s / l, w.a[1] + (w.b[1] - w.a[1]) * s / l]; poly(corners({ ...w, a: u(o.s), b: u(o.s + o.w), t: Math.max(w.t, 2 / k) + 0.02 }), o.kind === 'window' ? '#7fd0e8' : '#ffffff'); } }
-    for (const q of this.model.columns) poly(q.pts, '#5d6679');
+    const poly = (w: Pt[], f: string) => { const q = w.map((v): Pt => [v[0] + ox, v[1] + oy]); g.fillStyle = f; g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo((x - m.x) * k, (m.y - y) * k) : g.moveTo((x - m.x) * k, (m.y - y) * k))); g.fill(); };
+    g.fillStyle = '#ffffff'; for (const [a, b, d, e] of S.slab) g.fillRect((a - m.x) * k, (m.y - e) * k, (d - a) * k + 0.6, (e - b) * k + 0.6);
+    for (const i of M.items ?? []) if (!i.on) poly(outline(i), '#cfd6e4');
+    for (const s of S.up) for (const q of footprint(s)) poly(q.map((v): Pt => [v[0] - ox, v[1] - oy]), '#e9c79a');
+    for (const w of M.walls) { poly(corners({ ...w, t: Math.max(w.t, 2 / k) }), '#1b3f9c'); const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]); for (const o of w.openings) { const u = (s: number): Pt => [w.a[0] + (w.b[0] - w.a[0]) * s / l, w.a[1] + (w.b[1] - w.a[1]) * s / l]; poly(corners({ ...w, a: u(o.s), b: u(o.s + o.w), t: Math.max(w.t, 2 / k) + 0.02 }), o.kind === 'window' ? '#7fd0e8' : '#ffffff'); } }
+    for (const q of M.columns) poly(q.pts, '#5d6679');
   }
   private marker() {
     const m = this.map, c = this.hud.map, g = c.getContext('2d')!; g.clearRect(0, 0, c.width, c.height); if (!m) return;

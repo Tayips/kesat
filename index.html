@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>KESAT çizim görüntüleyici</title>
-<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, measure distances and areas with snapping, and turn a 2D floor plan into a 3D model: walls, doors and windows are detected, can be corrected by hand, furniture blocks are recognised and furnished in 3D, shown as a dollhouse view, and walked through with a game-style third-person character. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
+<meta name="claude:search" content="Free, ad-free CAD viewer for DWG and DXF floor plans, in Turkish. Open or drop a drawing, pan and zoom, switch layers on and off, measure distances and areas with snapping, and turn a 2D floor plan into a 3D model: walls, doors and windows are detected, can be corrected by hand, furniture blocks are recognised and furnished in 3D, shown as a dollhouse view, with floors stacked and stairs recognised, and walked through with a game-style third-person character that climbs stairs. Full-screen white, black or blueprint-blue drawing area with a layer list on the side. Similar to an online AutoCAD or DWG viewer.">
 <meta name="description" content="DWG ve DXF planlarını tarayıcıda açın, 3B modele çevirin ve içinde gezin. Ücretsiz, reklamsız, açık kaynak.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&display=swap">
@@ -34,6 +34,7 @@
         <div id="stick"><i></i></div><button id="jump">Zıpla</button>
       </div>
     </div>
+    <nav id="levels" aria-label="Katlar" hidden></nav>
     <div id="hint" role="status"></div>
     <div id="busy" role="status" hidden><i></i><span></span></div>
     <div id="error" role="alert" hidden><p></p><button>Kapat</button></div>
@@ -88,6 +89,8 @@
     <p id="stats"></p><p id="warn" hidden></p>
     <div id="inspect" hidden></div>
     <label class="field">Kat planı <select id="plan"></select></label>
+    <label class="field">Binadaki yeri <select id="level"></select></label>
+    <div id="shift" class="field" title="Alttaki kata göre kaydırma">Kaydır, cm <span>X <input id="dx" type="number" step="5" aria-label="X yönünde kaydır"> Y <input id="dy" type="number" step="5" aria-label="Y yönünde kaydır"></span></div>
     <label class="field">Kat yüksekliği <span><input id="height" type="number" min="200" max="1000" step="5"> cm</span></label>
     <h3>Hangi katman ne?</h3>
     <div id="roles"></div>

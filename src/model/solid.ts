@@ -1,11 +1,19 @@
 import { inside, type Pt } from '../scene/geom.ts';
 import type { Model } from './detect.ts';
 import { outline, type Item } from './furniture.ts';
+import { flightBox, frame, heights } from './stairs.ts';
+import { railBlock, SLAB, type Cell, type Rect, type Storey } from './storeys.ts';
 
 /** Duvarın dolu bir parçası: a'dan d yönünde s0-s1, yarı kalınlık t, h0-h1 kotları arası. Ölçüler metre. */
 export interface Block { a: Pt; d: Pt; s0: number; s1: number; t: number; h0: number; h1: number }
-export interface Post { pts: Pt[]; h1: number }
-export interface Solids { blocks: Block[]; posts: Post[] }
+/** step: üstüne bu kadar yüksekten çıkılabilir (merdiven basamağı). flat: yalnız engeldir, üstünde durulacak yüzeyi rampa verir. */
+export interface Post { pts: Pt[]; h0?: number; h1: number; step?: number; flat?: boolean }
+/** Yatay döşeme: z üst, under alt kotu. */
+export interface Slab { z: number; under: number; rects: (Rect | Cell)[]; box: Rect }
+/** Merdiven kolu ya da sahanlık: a'dan d yönünde l boyunca z0'dan z1'e. lead: basamak burnuna göre pay. */
+export interface Ramp { pts: Pt[]; a: Pt; d: Pt; l: number; z0: number; z1: number; lead: number }
+/** pits: bodrumun üstü; orada arazi yoktur. */
+export interface Solids { blocks: Block[]; posts: Post[]; slabs?: Slab[]; ramps?: Ramp[]; pits?: Rect[] }
 
 /** Duş teknesi gibi alçak şeylerin üstünden yürünür; tezgâhın içindeki evye ayrıca engel değildir. */
 const solidItem = (i: Item) => !i.on && i.kind !== 'plant';
@@ -30,6 +38,43 @@ export function solids(m: Model): Solids {
   return { blocks, posts: [...m.columns.map(c => ({ pts: c.pts, h1: c.h ?? m.height })), ...(m.items ?? []).filter(solidItem).map(i => ({ pts: outline(i), h1: Math.min(i.h, m.height) }))] };
 }
 
+const CLIMB = 0.5, SOFFIT = 0.2;
+/** Üst üste dizilmiş katların tamamı, bina eksenlerinde. */
+export function building(list: Storey[]): Solids {
+  const out: Required<Solids> = { blocks: [], posts: [], slabs: [], ramps: [], pits: [] };
+  const box = (r: Cell[]): Rect => r.reduce((b: Rect, q): Rect => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[2]), Math.max(b[3], q[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+  for (const f of list) {
+    const s = solids(f.model), [dx, dy] = f.at, z = f.z, H = f.model.height, mv = (p: Pt): Pt => [p[0] + dx, p[1] + dy];
+    for (const b of s.blocks) out.blocks.push({ ...b, a: mv(b.a), h0: b.h0 + z, h1: b.h1 + z });
+    for (const p of s.posts) out.posts.push({ pts: p.pts.map(mv), h0: z, h1: p.h1 + z });
+    for (const r of f.rail) out.blocks.push(railBlock(r, z));
+    if (f.slab.length) out.slabs.push({ z, under: z - SLAB, rects: f.slab, box: box(f.slab) });
+    if (f.top && f.roof.length) out.slabs.push({ z: z + H + 0.05, under: z + H - 0.06, rects: f.roof, box: box(f.roof) });
+    if (z < -0.1) out.pits.push(...f.floor.rects.map(([a, b, c, d]): Rect => [a + dx, b + dy, c + dx, d + dy]));
+    for (const st of f.up) {
+      const h = heights(st, H);
+      st.flights.forEach((q, i) => {
+        const F = frame(q), { z0, z1, r, n } = h[i], g = F.l / n;
+        out.ramps.push({ pts: flightBox(q), a: q.a, d: F.d, l: F.l, z0: z + z0, z1: z + z1, lead: 0.5 / n });
+        for (let k = 0; k < n; k++) {
+          const top = z + z0 + (k + 1) * r, w = q.w / 2, blocked = f.top && top + BODY.height > z + H; // tek katlı planda tavana çıkan basamaklar kapalıdır
+          out.posts.push({ pts: [F.at(k * g, -w), F.at((k + 1) * g, -w), F.at((k + 1) * g, w), F.at(k * g, w)], h0: Math.max(z, top - r - SOFFIT), h1: blocked ? z + H : top, step: blocked ? 0 : CLIMB, flat: true });
+          if (q.w > 0.7) for (const e of [-1, 1]) out.blocks.push({ a: F.at(0, e * (w - 0.02)), d: F.d, s0: k * g, s1: (k + 1) * g, t: 0.015, h0: top - r, h1: top + 0.9 });
+        }
+      });
+      st.pads.forEach((p, i) => { const top = z + h[i].z1, blocked = f.top && top + BODY.height > z + H; out.ramps.push({ pts: p, a: p[0], d: [1, 0], l: 1, z0: top, z1: top, lead: 0 }); out.posts.push({ pts: p, h0: Math.max(z, top - SLAB), h1: top, step: blocked ? 0 : CLIMB, flat: true }); });
+    }
+  }
+  return out;
+}
+const onSlab = (s: Slab, x: number, y: number) => x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3] && s.rects.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]);
+/** Başın çarpacağı ilk döşemenin alt kotu. */
+export function ceiling(s: Solids, [x, y]: Pt, z: number): number {
+  let low = Infinity;
+  for (const q of s.slabs ?? []) if (q.under > z + 0.5 && q.under < low && onSlab(q, x, y)) low = q.under;
+  return low;
+}
+
 /** z kotunda duran daireyi engellerin dışına iter. */
 export function resolve(s: Solids, p: Pt, z: number, r = BODY.radius): Pt {
   let [x, y] = p;
@@ -49,7 +94,7 @@ export function resolve(s: Solids, p: Pt, z: number, r = BODY.radius): Pt {
       x += (nu * b.d[0] - nv * b.d[1]) * push; y += (nu * b.d[1] + nv * b.d[0]) * push; hit = true;
     }
     for (const c of s.posts) {
-      if (c.h1 <= z + BODY.step) continue;
+      if (c.h1 <= z + (c.step ?? BODY.step) + 1e-6 || (c.h0 ?? -Infinity) >= z + BODY.height) continue;
       let best = Infinity, qx = 0, qy = 0;
       for (let i = 0, j = c.pts.length - 1; i < c.pts.length; j = i++) {
         const [ax, ay] = c.pts[j], ex = c.pts[i][0] - ax, ey = c.pts[i][1] - ay, t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1))), px = ax + ex * t, py = ay + ey * t, d = Math.hypot(x - px, y - py);
@@ -67,8 +112,12 @@ export function resolve(s: Solids, p: Pt, z: number, r = BODY.radius): Pt {
 
 /** Ayağın basacağı kot: zemin ya da z'den en çok bir adım yüksekteki eşyanın üstü. */
 export function ground(s: Solids, [x, y]: Pt, z: number): number {
-  let top = 0;
-  for (const p of s.posts) if (p.h1 > top && p.h1 <= z + BODY.step && inside(p.pts, x, y)) top = p.h1;
+  let top = s.slabs ? -Infinity : 0;
+  if (s.slabs && z + BODY.step >= 0 && !s.pits?.some(r => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3])) top = 0;
+  for (const q of s.slabs ?? []) if (q.z > top && q.z <= z + BODY.step && onSlab(q, x, y)) top = q.z;
+  for (const r of s.ramps ?? []) if (inside(r.pts, x, y)) { const t = ((x - r.a[0]) * r.d[0] + (y - r.a[1]) * r.d[1]) / r.l, h = r.z0 + (r.z1 - r.z0) * Math.max(0, Math.min(1, t + r.lead)); if (h > top && h <= z + CLIMB) top = h; }
+  if (top === -Infinity) top = Math.min(0, ...(s.slabs ?? []).map(q => q.z));
+  for (const p of s.posts) if (!p.flat && p.h1 > top && p.h1 <= z + BODY.step && inside(p.pts, x, y)) top = p.h1;
   return top;
 }
 
@@ -93,7 +142,11 @@ export function ray(s: Solids, from: [number, number, number], dir: [number, num
   for (const c of s.posts) for (let i = 0, j = c.pts.length - 1; i < c.pts.length; j = i++) {
     const [ax, ay] = c.pts[j], ex = c.pts[i][0] - ax, ey = c.pts[i][1] - ay, k = dir[0] * ey - dir[1] * ex; if (Math.abs(k) < 1e-9) continue;
     const t = ((ax - from[0]) * ey - (ay - from[1]) * ex) / k, u = ((ax - from[0]) * dir[1] - (ay - from[1]) * dir[0]) / k;
-    if (t >= 0 && t < best && u >= 0 && u <= 1 && from[2] + dir[2] * t <= c.h1) best = Math.max(0, t - pad);
+    const h = from[2] + dir[2] * t; if (t >= 0 && t < best && u >= 0 && u <= 1 && h <= c.h1 && h >= (c.h0 ?? -Infinity)) best = Math.max(0, t - pad);
+  }
+  for (const q of s.slabs ?? []) for (const z of [q.z, q.under]) {
+    if (Math.abs(dir[2]) < 1e-6) break;
+    const t = (z - from[2]) / dir[2]; if (t > 0 && t < best && onSlab(q, from[0] + dir[0] * t, from[1] + dir[1] * t)) best = Math.max(0, t - pad);
   }
   return best;
 }

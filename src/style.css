@@ -42,6 +42,8 @@ aside h2{font:600 20px/1.1 "Barlow Semi Condensed",Arial,sans-serif;margin:14px 
 #hud{position:absolute;inset:0;pointer-events:none;touch-action:none}#hud>*{position:absolute;margin:0}
 #where{left:16px;top:16px;background:#fffffff0;color:#14213d;border-radius:8px;padding:8px 14px;box-shadow:0 2px 10px #0a183640}#where b{display:block;font:600 20px/1.2 "Barlow Semi Condensed",Arial,sans-serif}#gap{font-size:15px;font-variant-numeric:tabular-nums}#gap.bad{color:#c4201b;font-weight:600}
 #map{position:absolute;inset:auto;right:16px;top:16px;width:216px;height:180px;background:#dfe7f8e6;border-radius:8px;box-shadow:0 2px 10px #0a183640;pointer-events:auto;cursor:pointer}
+#levels{position:absolute;left:16px;top:104px;display:flex;flex-direction:column;gap:2px;background:#fffffff0;border-radius:8px;padding:4px;box-shadow:0 2px 10px #0a183640}#levels[hidden]{display:none}.tools button{white-space:nowrap}@media(pointer:coarse){#levels{left:10px;top:74px}}#levels button{min-height:40px;max-width:150px;border:0;border-radius:6px;background:none;color:#14213d;padding:0 14px;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#levels button:hover{background:#e6edfb}#levels button[aria-pressed=true]{background:#1b3f9c;color:#fff}
+#shift[hidden]{display:none}#shift input{width:64px!important}
 #help{left:50%;bottom:88px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:#14213de0;color:#fff;border-radius:8px;padding:8px 14px;font-size:15px;text-align:center;transition:opacity .6s 4s}#help.seen{opacity:0}
 #stick,#jump,.touch{display:none}
 @media(max-width:600px){#map{width:132px;height:110px;right:10px;top:10px}#where{max-width:calc(100% - 180px)}}

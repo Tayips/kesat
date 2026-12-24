@@ -67,7 +67,7 @@ function show(name: string, s: Scene) {
   $('name').textContent = $('name').title = name;
   const skipped = Object.entries(s.skipped).map(([k, n]) => `${n} ${k}`).join(', ');
   $('note').textContent = $('note').title = [!known && 'Birim dosyada yazmıyor, tahmin edildi.', s.paper && 'Model alanı boş, pafta gösteriliyor.', s.truncated && 'Çizim çok büyük, bir bölümü gösteriliyor.', skipped && `Gösterilemeyen öğeler: ${skipped}`].filter(Boolean).join(' ');
-  ready3 = false; view.load(s); list(); setTool('pan'); void setMode('view');
+  ready3 = false; group = ''; upto = Infinity; dirty3 = 'fit'; view.load(s); list(); setTool('pan'); void setMode('view');
 }
 
 // Görünümler: Çizim, Düzenle (algılanan model planın üstünde), 3B
@@ -83,31 +83,54 @@ async function setMode(m: Mode) {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
   $('layers').hidden = m !== 'view'; $('model').hidden = m !== 'edit' && m !== '3d'; $('three').hidden = m !== '3d' && m !== 'walk'; $('hud').hidden = m !== 'walk';
   if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
-  view.draw();
+  view.draw(); levels();
   if (m === '3d' || m === 'walk') {
     if (!v3 || !walker) {
       busy('3B motoru yükleniyor');
       try { const [{ View3 }, { Walker }] = await Promise.all([import('./view/three.ts'), import('./view/walk.ts')]);
         v3 ??= new View3($('three'), $('tags')); v3.dark(bg > 0);
-        walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help') }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
+        walker ??= new Walker(v3, { room: $('room'), gap: $('gap'), map: $<HTMLCanvasElement>('map'), stick: $('stick'), jump: $('jump'), help: $('help'), level: i => { cur = i; levels(); } }); busy(''); } catch (e) { console.error(e); return fail('THREE'); }
     }
     if (mode !== '3d' && mode !== 'walk') return;
-    if (dirty3 !== 'no') { v3.load(shown(), editor.floor, dirty3 === 'fit'); if (dirty3 === 'fit') fresh = true; dirty3 = 'no'; }
-    if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(shown(), editor.floor, fresh); fresh = false; }
+    load3();
+    if (mode === 'walk') { (document.activeElement as HTMLElement | null)?.blur(); walker.start(editor.storeys(furn), fresh); fresh = false; }
     else v3.back();
   }
 }
 let furn = true;
-const shown = () => (furn ? editor.model : { ...editor.model, items: [] });
+/** upto: 3B'de gösterilen en üst kat; cur: gezintide bulunulan kat; held: 3B'ye yüklü olan. */
+let upto = Infinity, cur = 0, held = '';
+function load3() {
+  if (!v3) return;
+  const list = editor.storeys(furn), n = mode === 'walk' ? list.length : Math.min(list.length, upto + 1), key = `${n}/${list.length}`;
+  if (dirty3 === 'no' && key === held) return;
+  v3.load(list.slice(0, n), dirty3 === 'fit'); if (dirty3 === 'fit') fresh = true; dirty3 = 'no'; held = key; levels();
+}
+/** Kat düğmeleri: 3B'de gösterilen en üst katı, gezintide bulunulan katı seçer. */
+function levels() {
+  const box = $('levels'), s = ready3 && mode !== 'view' ? editor.stack() : [], on = s.some(q => q.plan === editor.plan);
+  box.hidden = !s.length || mode === 'edit' || !on; if (box.hidden) return;
+  const active = mode === 'walk' ? cur : Math.min(upto, s.length - 1);
+  box.replaceChildren(...s.map((q, i) => {
+    const b = document.createElement('button'); b.textContent = b.title = q.name; b.setAttribute('aria-pressed', String(i === active));
+    b.onclick = () => { b.blur(); if (mode === 'walk') walker?.level(i); else { upto = i; if (editor.plan === q.plan) { load3(); levels(); } else { keep = true; editor.setPlan(q.plan); keep = false; } } };
+    return b;
+  }).reverse());
+}
+let keep = false;
 function toggleFurn() {
   furn = !furn; document.querySelectorAll<HTMLElement>('.furn').forEach(b => b.setAttribute('aria-pressed', String(furn)));
   dirty3 = dirty3 === 'fit' ? 'fit' : 'yes'; void setMode(mode);
 }
+let group = '';
 let dirty3: 'no' | 'yes' | 'fit' = 'fit';
 function modelChanged(refit: boolean) {
   if (refit) planBounds = null;
-  dirty3 = refit || dirty3 === 'fit' ? 'fit' : 'yes';
-  if (mode === '3d' && v3) { v3.load(shown(), editor.floor, dirty3 === 'fit'); dirty3 = 'no'; }
+  // Aynı binanın katları arasında geçerken kamera yerinde kalır.
+  const same = editor.stack().map(q => q.plan).join() + (editor.stack().some(q => q.plan === editor.plan) ? '' : '/' + editor.plan), move = refit && same !== group; group = same;
+  dirty3 = move || dirty3 === 'fit' ? 'fit' : 'yes'; if (move && !keep) upto = Infinity;
+  if (mode === '3d') load3();
+  levels();
   if (mode === 'edit' && refit) focusPlan();
 }
 /** Düzenlemeye geçince seçili kat planını ekrana getirir; aynı plana ikinci kez dokunmaz. */

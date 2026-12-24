@@ -4,6 +4,7 @@
 
 - DWG ve DXF planlarını açar, katmanları yönetir, mesafe ve alan ölçer.
 - 2B planı 3B modele çevirir: duvar, kapı, pencere ve mobilyaları kendisi bulur, elle düzeltmeye izin verir.
+- Kat planlarını üst üste dizer, merdivenleri bulur; katlar arasında yürüyerek çıkılır.
 - Planın içinde üçüncü şahıs karakterle gezdirir. Bilgisayarda klavye ve fareyle, telefonda dokunarak kullanılır.
 
 Çizimleriniz bilgisayarınızdan çıkmaz, tamamı tarayıcıda işlenir.
@@ -21,6 +22,7 @@ npm run build   # dist/ klasörüne yayın sürümü
 - `src/dwg.ts` DWG'yi LibreDWG ile DXF'e çevirir. LibreDWG GPL-3.0 lisanslıdır; bu yüzden uygulama da GPL-3.0'dır.
 - `src/model/detect.ts` duvar, kapı, pencere ve kolonları algılar; `src/model/rooms.ts` odaları ve kat planlarını ayırır; `src/edit.ts` elle düzeltme; `src/view/three.ts` 3B görünüm (Three.js).
 - `src/model/furniture.ts` bloklardan mobilya tanıma; `src/view/furnish.ts` 3B mobilya modelleri.
+- `src/model/stairs.ts` merdiven tanıma; `src/model/storeys.ts` kat sırası, hizası ve merdiven boşlukları.
 - `src/model/solid.ts` çarpışma; `src/view/walk.ts` avatar, kamera ve kumanda.
 - Henüz gösterilmeyenler: pafta (layout) sekmeleri, REGION, 3DSOLID, MLINE, TOLERANCE, dış referanslar (XREF), resimler.
 

@@ -9,13 +9,14 @@
 import type { Scene } from '../scene/build.ts';
 import type { Pt } from '../scene/geom.ts';
 import type { Item } from './furniture.ts';
+import type { Stair } from './stairs.ts';
 
 export type Kind = 'door' | 'window' | 'gap';
 /** s: duvarın a ucundan başlangıcı. hinge 0: menteşe başlangıçta, 1: sonda. side: kanadın açıldığı yön (a→b'nin solu +1). */
 export interface Opening { kind: Kind; s: number; w: number; sill: number; head: number; hinge: 0 | 1; side: 1 | -1; double?: boolean }
 export interface Wall { a: Pt; b: Pt; t: number; h?: number; openings: Opening[] }
 export interface Column { pts: Pt[]; h?: number }
-export interface Model { height: number; walls: Wall[]; columns: Column[]; single: boolean; items?: Item[] }
+export interface Model { height: number; walls: Wall[]; columns: Column[]; single: boolean; items?: Item[]; stairs?: Stair[] }
 export type Role = 'wall' | 'door' | 'window' | 'column';
 export type Roles = Record<Role, number[]>;
 
