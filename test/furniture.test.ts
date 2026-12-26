@@ -1,3 +1,4 @@
+import { tidy } from '../src/model/tidy.ts';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { sceneFromDxf } from '../src/load.ts';
@@ -7,7 +8,7 @@ import { ground, resolve, solids, walk } from '../src/model/solid.ts';
 import { inside } from '../src/scene/geom.ts';
 import { UNITS } from '../src/view/measure.ts';
 
-const load = (f: string) => { const s = sceneFromDxf(readFileSync(`public/ornekler/${f}.dxf.txt`)), k = UNITS[s.units][1], m = detect(s, k, guessRoles(s, k)); return { m, items: furnish(s, k, m) }; };
+const load = (f: string) => { const s = sceneFromDxf(readFileSync(`public/ornekler/${f}.dxf.txt`)), k = UNITS[s.units][1], m = detect(s, k, guessRoles(s, k)); return { m, items: tidy(furnish(s, k, m), m) }; };
 
 it('blok adından tür', () => {
   const t: [string, string | null | undefined][] = [['M_YATAK_160', 'bed'], ['LETTO_MATR', 'bed'], ['COMODINO', 'nightstand'], ['TAVOLINO', 'coffee'], ['TAVOLO_110', 'table'], ['M_ÇALIŞMA_MASASI', 'desk'], ['Çamaşır M.', 'washer'], ['Buzdolabı', 'fridge'], ['M_DOLAP_120', 'wardrobe'],

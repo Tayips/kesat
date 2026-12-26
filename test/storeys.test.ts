@@ -8,12 +8,13 @@ import { BODY, building, ground, walk } from '../src/model/solid.ts';
 import { center, findStairs, frame, type Stair } from '../src/model/stairs.ts';
 import { align, build, cut, kotOf, levelOf, type Part } from '../src/model/storeys.ts';
 import { back, faces, fit, overhang, sideOf, slide } from '../src/model/seat.ts';
+import { tidy } from '../src/model/tidy.ts';
 import type { Pt } from '../src/scene/geom.ts';
 import { UNITS } from '../src/view/measure.ts';
 
 const load = (f: string) => {
   const s = sceneFromDxf(readFileSync(`public/ornekler/${f}.dxf.txt`)), k = UNITS[s.units][1], full = detect(s, k, guessRoles(s, k));
-  full.items = furnish(s, k, full); full.stairs = findStairs(s, k, full);
+  full.items = tidy(furnish(s, k, full), full); full.stairs = findStairs(s, k, full);
   const labels: Label[] = s.texts.map(t => ({ text: t.lines[0], at: [t.m[4] * k, t.m[5] * k], size: Math.hypot(t.m[2], t.m[3]) * k })), list = plans(full, labels);
   const part = (i: number): Model => ({ ...full, walls: full.walls.filter(w => corners(w).every(q => inPlan(list[i], q))), columns: [], items: full.items!.filter(q => inPlan(list[i], q.at)), stairs: full.stairs!.filter(q => inPlan(list[i], center(q))) });
   return { full, labels, list, part };

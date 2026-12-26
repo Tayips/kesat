@@ -17,10 +17,10 @@ export const make = (q: Goods, a = -Math.PI / 2): Item => ({ kind: q.kind, at: [
 /** Ortada durabilen eşyalar duvara yaslanmaz. */
 const FREE = new Set<Furn>(['table', 'coffee', 'chair', 'armchair', 'car', 'plant', 'other']), GAP = 0.005;
 interface Box { c: Pt; x: Pt; y: Pt; hx: number; hy: number }
-const boxOf = (i: Item): Box => ({ c: i.at, x: [Math.sin(i.a), -Math.cos(i.a)], y: [Math.cos(i.a), Math.sin(i.a)], hx: i.w / 2, hy: i.d / 2 });
+export const boxOf = (i: Item): Box => ({ c: i.at, x: [Math.sin(i.a), -Math.cos(i.a)], y: [Math.cos(i.a), Math.sin(i.a)], hx: i.w / 2, hy: i.d / 2 });
 const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
 /** a'yı b'den ayıran en kısa kaydırma; değmiyorlarsa null. */
-function apart(a: Box, b: Box): { by: Pt; depth: number } | null {
+export function apart(a: Box, b: Box): { by: Pt; depth: number } | null {
   const v: Pt = [a.c[0] - b.c[0], a.c[1] - b.c[1]]; let depth = Infinity, by: Pt = [0, 0];
   for (const e of [b.y, b.x, a.y, a.x]) {
     const r = (q: Box) => Math.abs(dot(q.x, e)) * q.hx + Math.abs(dot(q.y, e)) * q.hy, s = dot(v, e), o = r(a) + r(b) - Math.abs(s);
@@ -29,7 +29,7 @@ function apart(a: Box, b: Box): { by: Pt; depth: number } | null {
   }
   return { by, depth };
 }
-function walls(m: Model): Box[] {
+export function walls(m: Model): Box[] {
   return m.walls.map(w => { const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, x: Pt = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l]; return { c: [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], x, y: [-x[1], x[0]], hx: l / 2, hy: w.t / 2 }; });
 }
 

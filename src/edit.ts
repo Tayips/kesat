@@ -1,13 +1,14 @@
 import type { Scene } from './scene/build.ts';
 import { inside, type Pt } from './scene/geom.ts';
 import { along, corners, detect, guessRoles, opening, within, type Kind, type Model, type Opening, type Role, type Roles, type Wall } from './model/detect.ts';
-import { furnish, outline, type Item } from './model/furniture.ts';
+import { FURN, furnish, outline, type Item } from './model/furniture.ts';
 import { clash, fit } from './model/place.ts';
 import { center, findStairs, flip, footprint } from './model/stairs.ts';
 import { back, fit as seat, overhang, sideOf, slide, SLIP, type Edge, type Move } from './model/seat.ts';
 import { align, build, kotOf, levelOf, overlap, type Part, type Storey } from './model/storeys.ts';
 import { inPlan, plans, rooms, type Floor, type Label, type Plan } from './model/rooms.ts';
 import { finishes, floorFor, locator, setFinish, type Finish } from './model/finish.ts';
+import { tangles, tidy } from './model/tidy.ts';
 import { mount, wiring, type Wiring } from './model/electric.ts';
 import type { View } from './view/view.ts';
 
@@ -15,8 +16,8 @@ export type EditTool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'item'
 interface Sel { type: 'wall' | 'opening' | 'column' | 'item' | 'stair'; i: number; o?: Opening }
 /** moves: küçük farkı kapatan kaydırmalar. over: çıkma olabilecek büyük taşmalar. loose: ortak duvar az, yer tahmini. */
 interface Seat { moves: Move[]; over: Edge[]; loose: boolean }
-/** models: elle değiştirilen planlar. level: planın kullanıcı seçtiği katı (null: binaya dahil değil). nudge: hizaya elle eklenen kaydırma. seat: katların birkaç santimlik farkı kapatılsın mı (hiç yoksa eski kayıt). */
-interface Place { level: Record<number, number | null>; nudge: Record<number, Pt>; facade?: string; seat?: boolean }
+/** models: elle değiştirilen planlar. level: planın kullanıcı seçtiği katı (null: binaya dahil değil). nudge: hizaya elle eklenen kaydırma. seat: katların birkaç santimlik farkı kapatılsın mı (hiç yoksa eski kayıt). tidy: iç içe eşyalar ayrıldı mı (yoksa eski kayıt). */
+interface Place { level: Record<number, number | null>; nudge: Record<number, Pt>; facade?: string; seat?: boolean; tidy?: boolean }
 interface Saved { roles: Record<Role, string[]>; plan: number; model?: Model; models?: Record<number, Model>; place?: Place }
 interface State { models: Record<number, Model>; roles: Roles; plan: number; place: Place }
 interface Drag { kind: 'a' | 'b' | 'opening'; wall: Wall; o?: Opening; grab: number; before: string; moved: boolean }
@@ -36,7 +37,7 @@ export class Editor {
   private scene!: Scene; private k = 1; private key = '';
   private roles: Roles = { wall: [], door: [], window: [], column: [] };
   private wires: Wiring = { marks: [], wires: [] }; private full!: Model; private list: Plan[] = []; plan = 0; private labels: Label[] = [];
-  private models: Record<number, Model> = {}; private place: Place = { level: {}, nudge: {}, seat: true }; private high: Record<number, number> = {}; private hit = false;
+  private models: Record<number, Model> = {}; private place: Place = { level: {}, nudge: {}, seat: true, tidy: true }; private high: Record<number, number> = {}; private hit = false;
   private raw = new Map<number, Model>(); private floors = new Map<number, Floor>(); private aligned = new Map<string, Pt>(); private seated: Map<number, Seat> | null = null;
   private undoStack: string[] = []; private sel: Sel | null = null; private drag: Drag | null = null;
   private haul: { i: number; grab: Pt; before: string; moved: boolean; lifted: boolean } | null = null;
@@ -48,7 +49,7 @@ export class Editor {
   open(scene: Scene, name: string, k: number) {
     this.scene = scene; this.k = k; this.key = `kesat.model.${name}|${scene.segs.length}|${k}`;
     this.labels = scene.texts.flatMap(t => t.lines.slice(0, 1).map((text): Label => ({ text, at: [t.m[4] * k, t.m[5] * k], size: Math.hypot(t.m[2], t.m[3]) * k })));
-    this.wires = wiring(scene, k); this.undoStack = []; this.sel = null; this.models = {}; this.place = { level: {}, nudge: {}, seat: true };
+    this.wires = wiring(scene, k); this.undoStack = []; this.sel = null; this.models = {}; this.place = { level: {}, nudge: {}, seat: true, tidy: true };
     let saved: Saved | null = null;
     try { saved = JSON.parse(localStorage.getItem(this.key) ?? 'null') as Saved | null; } catch { /* depolama kapalı */ }
     if (saved) {
@@ -62,7 +63,7 @@ export class Editor {
   }
   private redetect() {
     this.full = detect(this.scene, this.k, this.roles);
-    this.full.items = furnish(this.scene, this.k, this.full); this.full.stairs = findStairs(this.scene, this.k, this.full);
+    this.full.items = tidy(furnish(this.scene, this.k, this.full), this.full); this.full.stairs = findStairs(this.scene, this.k, this.full);
     this.list = plans(this.full, this.labels); this.raw.clear(); this.floors.clear(); this.aligned.clear(); this.seated = null;
     // Kat yükseklikleri: ardışık katların kot farkı
     this.high = {}; const s = this.stack(); let last = 0;
@@ -88,8 +89,9 @@ export class Editor {
     }
     return out;
   }
-  /** Oturtma eklenmeden önce kaydedilmiş projelerde elle değiştirilen katları da oturtur. */
+  /** Eski sürümde kaydedilmiş projelerde elle değiştirilen katları da oturtur, iç içe eşyaları ayırır. */
   private renew() {
+    if (!this.place.tidy) { this.place.tidy = true; for (const m of Object.values(this.models)) m.items = tidy(m.items ?? [], m); }
     if (this.place.seat !== undefined) return; this.place.seat = true; const s = this.stack();
     for (let i = 1; i < s.length; i++) { const p = s[i].plan, m = this.models[p]; if (!m || this.place.nudge[p]) continue; const low = this.get(s[i - 1].plan); this.models[p] = slide(m, seat(low, rooms(low, []), m, rooms(m, []), this.offset(s[i - 1].plan, p))); }
   }
@@ -320,8 +322,8 @@ export class Editor {
     h.onchange = () => { const v = Number(h.value) / 100; if (v >= 2 && v <= 10) { this.remember(); this.model.height = v; this.commit(false); } else h.value = String(Math.round(this.model.height * 100)); };
     const n = (k: Kind) => this.model.walls.reduce((s, w) => s + w.openings.filter(o => o.kind === k).length, 0), R = this.floor.rooms.filter(r => r.area > 0.8);
     $('stats').textContent = `${this.model.walls.length} duvar, ${n('door')} kapı, ${n('window')} pencere` + (this.model.columns.length ? `, ${this.model.columns.length} kolon` : '') + (this.model.items?.length ? `, ${this.model.items.length} eşya` : '') + (this.model.stairs?.length ? `, ${this.model.stairs.length} merdiven` : '') + (R.length ? `. ${R.length} kapalı oda, ${R.reduce((s, r) => s + r.area, 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} m².` : '.');
-    const warn = !this.model.walls.length ? 'Duvar bulunamadı. Aşağıdan duvarların çizildiği katmanı seçin ya da duvarları elle çizin.' : !R.length ? 'Kapalı oda yok: duvarlarda açık kalan yerler olabilir.' : this.model.single ? 'Duvarlar tek çizgi çizilmiş. Kalınlık 10 cm varsayıldı.' : '';
-    $('warn').textContent = warn; $('warn').hidden = !warn; this.seatNote();
+    const warn = !this.model.walls.length ? 'Duvar bulunamadı. Aşağıdan duvarların çizildiği katmanı seçin ya da duvarları elle çizin.' : !R.length ? 'Kapalı oda yok: duvarlarda açık kalan yerler olabilir.' : this.model.single ? 'Duvarlar tek çizgi çizilmiş. Kalınlık 10 cm varsayıldı.' : '', crash = tangles(this.model.items ?? [], 0.05), clashes = crash.length ? `İç içe duran eşya: ${crash.slice(0, 3).map(q => q.map(o => FURN[o.kind].name).join(' ve ')).join(', ')}${crash.length > 3 ? ` ve ${crash.length - 3} yer daha` : ''}. Düzenle ekranında ya da 3B'de tutup kaydırabilirsiniz.` : '';
+    $('warn').textContent = [warn, clashes].filter(Boolean).join(' '); $('warn').hidden = !warn && !clashes; this.seatNote();
     $<HTMLButtonElement>('undo').disabled = !this.undoStack.length;
     $('roles').replaceChildren(...ROLE.map(([r, name]) => {
       const row = el('div'), add = el('select', '', { ariaLabel: `${name} katmanı ekle` });
