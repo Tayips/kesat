@@ -33,31 +33,51 @@ export function kotOf(p: Plan, labels: Label[]): number | null {
   return [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
+/** at kadar kaydırılan b planının a duvarlarıyla üst üste gelen duvar uzunluğu. */
+export function overlap(a: Model, b: Model, [dx, dy]: Pt): number {
+  let sum = 0;
+  for (const w of b.walls) {
+    const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, d: Pt = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l]; let got = 0;
+    for (const q of a.walls) {
+      const u = [q.a, q.b].map((p): Pt => { const x = p[0] - w.a[0] - dx, y = p[1] - w.a[1] - dy; return [x * d[0] + y * d[1], y * d[0] - x * d[1]]; });
+      if (Math.abs(u[0][1]) > 0.08 || Math.abs(u[1][1]) > 0.08) continue;
+      got += Math.max(0, Math.min(l, Math.max(u[0][0], u[1][0])) - Math.max(0, Math.min(u[0][0], u[1][0])));
+    }
+    sum += Math.min(l, got);
+  }
+  return sum;
+}
+/** Kabaca bulunan yeri duvar duvara inceltir: her iki yönde en uzun ortak duvar boyunu tam çakıştıran birkaç santimlik düzeltme. */
+function refine(a: Model, b: Model, at: Pt): Pt {
+  const w0 = b.walls.reduce((p, w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) > Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) ? w : p), l0 = Math.hypot(w0.b[0] - w0.a[0], w0.b[1] - w0.a[1]) || 1, d: Pt = [(w0.b[0] - w0.a[0]) / l0, (w0.b[1] - w0.a[1]) / l0]; let o = at;
+  for (const n of [[-d[1], d[0]], d] as Pt[]) {
+    const v = (p: Pt) => p[0] * n[0] + p[1] * n[1], u = (p: Pt) => p[0] * n[1] - p[1] * n[0], by: { d: number; l: number }[] = [];
+    for (const w of b.walls) for (const q of a.walls) {
+      if (Math.abs(v(w.a) - v(w.b)) > 0.02 || Math.abs(v(q.a) - v(q.b)) > 0.02) continue;
+      const e = v(q.a) - v(w.a) - v(o), l = Math.min(Math.max(u(q.a), u(q.b)), Math.max(u(w.a), u(w.b)) + u(o)) - Math.max(Math.min(u(q.a), u(q.b)), Math.min(u(w.a), u(w.b)) + u(o));
+      if (Math.abs(e) < 0.13 && l > 0.3) by.push({ d: e, l });
+    }
+    const sum = (x: number) => by.reduce((s, q) => s + (Math.abs(q.d - x) < 0.006 ? q.l : 0), 0); let best = 0, top = sum(0) + 1e-6;
+    for (const q of by) { const s = sum(q.d); if (s > top) { top = s; best = q.d; } }
+    o = [o[0] + n[0] * best, o[1] + n[1] * best];
+  }
+  return o;
+}
+
 /** b planını a planının üstüne getiren kaydırma. Aynı ölçüdeki merdiven en güçlü ipucudur, sonra çakışan duvarlar gelir. */
 export function align(a: Model, b: Model): Pt {
   const ends = (m: Model) => m.walls.flatMap(w => [w.a, w.b]), A = ends(a), B = ends(b); if (!A.length || !B.length) return [0, 0];
-  const score = ([dx, dy]: Pt) => {
-    let sum = 0;
-    for (const w of b.walls) {
-      const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, d: Pt = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l]; let got = 0;
-      for (const q of a.walls) {
-        const u = [q.a, q.b].map((p): Pt => { const x = p[0] - w.a[0] - dx, y = p[1] - w.a[1] - dy; return [x * d[0] + y * d[1], y * d[0] - x * d[1]]; });
-        if (Math.abs(u[0][1]) > 0.08 || Math.abs(u[1][1]) > 0.08) continue;
-        got += Math.max(0, Math.min(l, Math.max(u[0][0], u[1][0])) - Math.max(0, Math.min(u[0][0], u[1][0])));
-      }
-      sum += Math.min(l, got);
-    }
-    return sum;
-  };
   for (const p of a.stairs ?? []) for (const q of b.stairs ?? []) {
     const c = center(p), e = center(q), o: Pt = [c[0] - e[0], c[1] - e[1]], P = footprint(p).flat(), Q = footprint(q).flat();
-    if (P.length === Q.length && P.every(x => Q.some(y => Math.hypot(x[0] - y[0] - o[0], x[1] - y[1] - o[1]) < 0.12))) return o;
+    if (P.length === Q.length && P.every(x => Q.some(y => Math.hypot(x[0] - y[0] - o[0], x[1] - y[1] - o[1]) < 0.12))) return refine(a, b, o);
   }
   const votes = new Map<string, { at: Pt; n: number }>();
   for (const p of A) for (const q of B) { const o: Pt = [p[0] - q[0], p[1] - q[1]], key = `${Math.round(o[0] / 0.06)},${Math.round(o[1] / 0.06)}`, v = votes.get(key); if (v) v.n++; else votes.set(key, { at: o, n: 1 }); }
-  let best: Pt = [0, 0], top = -1;
-  for (const v of [...votes.values()].sort((x, y) => y.n - x.n).slice(0, 60)) { const s = score(v.at); if (s > top + 1e-6) { top = s; best = v.at; } }
-  return best;
+  // Dışarı taşan yerleşim, duvarları aynı ölçüde tutan ama taşmayandan sonra gelir.
+  const E = bbox(A), F = bbox(B), out = ([x, y]: Pt) => [E[0] - F[0] - x, E[1] - F[1] - y, F[2] + x - E[2], F[3] + y - E[3]].reduce((s, q) => s + Math.min(1, Math.max(0, q)), 0);
+  let best: Pt = [0, 0], top = -Infinity;
+  for (const v of [...votes.values()].sort((x, y) => y.n - x.n).slice(0, 60)) { const s = overlap(a, b, v.at) - 2 * out(v.at); if (s > top + 1e-6) { top = s; best = v.at; } }
+  return refine(a, b, best);
 }
 
 const bbox = (p: Pt[]): Rect => [Math.min(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => q[1]))];

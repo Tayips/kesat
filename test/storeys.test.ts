@@ -7,6 +7,7 @@ import { inPlan, plans, rooms, type Label } from '../src/model/rooms.ts';
 import { BODY, building, ground, walk } from '../src/model/solid.ts';
 import { center, findStairs, frame, type Stair } from '../src/model/stairs.ts';
 import { align, build, cut, kotOf, levelOf, type Part } from '../src/model/storeys.ts';
+import { back, faces, fit, overhang, sideOf, slide } from '../src/model/seat.ts';
 import type { Pt } from '../src/scene/geom.ts';
 import { UNITS } from '../src/view/measure.ts';
 
@@ -75,4 +76,46 @@ it('döşemeden boşluk çıkarma alanı korur', () => {
   const a = (l: number[][]) => l.reduce((s, r) => s + (r[2] - r[0]) * (r[3] - r[1]), 0);
   expect(a(cut([[0, 0, 4, 4]], [[[1, 1], [2, 1], [2, 3], [1, 3]]]))).toBeCloseTo(14);
   expect(a(cut([[0, 0, 4, 4]], [[[2, 1], [3, 2], [2, 3], [1, 2]]]))).toBeCloseTo(14, 0);
+});
+
+describe('üst katın alttakine oturması', () => {
+  const wall = (a: Pt, b: Pt, t = 0.2, openings: Model['walls'][0]['openings'] = []) => ({ a, b, t, openings });
+  /** Dış ölçüsü x0..x1, y0..y1 olan, ortasında bölme duvarı bulunan kat. */
+  const house = (x0: number, y0: number, x1: number, y1: number): Model => { const h = 0.1; return { height: 3, single: false, columns: [], walls: [
+    wall([x0 + h, y0 + h], [x1 - h, y0 + h], 0.2, [{ kind: 'window', s: 1, w: 1.5, sill: 0.9, head: 2.4, hinge: 0, side: 1 }]), wall([x1 - h, y0 + h], [x1 - h, y1 - h]), wall([x1 - h, y1 - h], [x0 + h, y1 - h]),
+    wall([x0 + h, y0 + h], [x0 + h, y1 - h], 0.2, [{ kind: 'window', s: 2, w: 1, sill: 0.9, head: 2.4, hinge: 0, side: 1 }]), wall([4, y0 + h], [4, y1 - h], 0.1), wall([x0 + h, 3], [x1 - h, 3], 0.1)] }; };
+  const moves = (a: Model, b: Model, at: Pt = [0, 0]) => fit(a, rooms(a, []), b, rooms(b, []), at);
+  const ground0 = house(0, 0, 10, 8);
+
+  it('20 cm taşan duvar geri çekilir, pencere yerinde kalır, eşya duvarla gider', () => {
+    const up = house(0, -0.2, 10, 8), bed = { kind: 'bed' as const, at: [2, 0.95] as Pt, a: Math.PI / 2, w: 1.6, d: 2, h: 0.5 }; up.items = [bed];
+    const m = moves(ground0, up); expect(m.length).toBe(1); expect(m[0].by).toBeCloseTo(-0.2, 3); expect(sideOf(m[0].n)).toBe('alt');
+    const r = slide(up, m); expect(r.walls[0].a[1]).toBeCloseTo(0.1, 3); expect(r.walls[4].a[1]).toBeCloseTo(0.1, 3); expect(r.walls[4].b[1]).toBeCloseTo(7.9, 3);
+    expect(r.walls[3].a[1] + r.walls[3].openings[0].s, 'yan pencere').toBeCloseTo(up.walls[3].a[1] + 2, 3); expect(r.walls[0].openings[0].s).toBe(1);
+    expect(r.items![0].at[1]).toBeCloseTo(1.15, 3); expect(moves(ground0, r)).toEqual([]); expect(rooms(r, []).rooms.length).toBe(4);
+    const q = slide(r, back(m)); expect(q.walls[0].a[1]).toBeCloseTo(-0.1, 6); expect(q.walls[3].openings[0].s).toBeCloseTo(2, 6); expect(q.items![0].at[1]).toBeCloseTo(0.95, 6);
+  });
+  it('dört yönde ayrı fark, kaydırılmış plan', () => {
+    const up = house(20.12, -0.08, 30.25, 7.9); up.walls[4].a[0] = up.walls[4].b[0] = 24;
+    const m = moves(ground0, up, [-20, 0]), r = slide(up, m), f = faces(r, rooms(r, []));
+    expect(m.length).toBe(4); for (const q of f) { const v = Math.abs(q.n[0]) > 0.5 ? q.v - 20 * q.n[0] : q.v, want = q.n[0] > 0.5 ? 10 : q.n[1] > 0.5 ? 8 : 0; expect(v).toBeCloseTo(want, 3); }
+  });
+  it('gerçek çıkma ve geri çekilme korunur, taşma ölçülür', () => {
+    const up = house(0, -1.2, 9, 8); expect(moves(ground0, up)).toEqual([]);
+    const o = overhang(rooms(ground0, []), up, rooms(up, []), [0, 0]); expect(o.length).toBe(1); expect(o[0].by).toBeCloseTo(1.2, 1); expect(sideOf(o[0].n)).toBe('alt');
+  });
+  it('döndürülmüş binada da çalışır', () => {
+    const c = Math.cos(0.5), s = Math.sin(0.5), turn = (m: Model): Model => ({ ...m, walls: m.walls.map(w => ({ ...w, a: [w.a[0] * c - w.a[1] * s, w.a[0] * s + w.a[1] * c] as Pt, b: [w.b[0] * c - w.b[1] * s, w.b[0] * s + w.b[1] * c] as Pt })) });
+    const a = turn(ground0), b = turn(house(0, -0.2, 10, 8)), m = moves(a, b); expect(m.length).toBe(1); expect(m[0].by).toBeCloseTo(-0.2, 3); expect(moves(a, slide(b, m))).toEqual([]);
+  });
+  it('merdivensiz planlar birkaç santim farkla değil tam çakışır', () => {
+    const up = house(50.03, 0.02, 60.03, 8.02); up.walls[4].a[0] = up.walls[4].b[0] = 54.03; up.walls[5].a[1] = up.walls[5].b[1] = 3.02;
+    const o = align(ground0, up); expect(o[0]).toBeCloseTo(-50.03, 3); expect(o[1]).toBeCloseTo(-0.02, 3);
+  });
+  it('örneklerin üst katları taşmaz, küçük fark kalmaz', () => {
+    for (const n of ['formdan_mimari_villa', 'ornek_mustakil_ev']) {
+      const v = load(n), a = v.part(v.list.findIndex(p => levelOf(p.name) === 0)), b = v.part(v.list.findIndex(p => levelOf(p.name) === 1)), at = align(a, b);
+      expect(moves(a, b, at), n).toEqual([]); expect(overhang(rooms(a, []), b, rooms(b, []), at), n).toEqual([]);
+    }
+  });
 });
