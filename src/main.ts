@@ -7,6 +7,7 @@ import type { View3 } from './view/three.ts';
 import { Palette } from './paint.ts';
 import { GoodsCard } from './goods.ts';
 import { PowerCard } from './power.ts';
+import { BillCard } from './bill.ts';
 import type { Walker } from './view/walk.ts';
 import type { Reply } from './process.ts';
 
@@ -27,7 +28,7 @@ const top = $<HTMLCanvasElement>('top'), hint = $('hint');
 type Tool = 'pan' | 'dist' | 'area';
 interface Measure { tool: 'dist' | 'area'; pts: Pt[] }
 type Mode = 'view' | 'edit' | '3d' | 'walk';
-let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, palette: Palette, goods: GoodsCard, power: PowerCard, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
+let editor: Editor, v3: View3 | null = null, walker: Walker | null = null, palette: Palette, goods: GoodsCard, power: PowerCard, bills: BillCard, fresh = true, mode: Mode = 'view', ready3 = false, planBounds: string | null = null;
 let view: View, scene: Scene | null = null, snaps: SnapIndex | null = null, unit = 0;
 let tool: Tool = 'pan', current: Measure | null = null, done: Measure[] = [], cursor: { at: Pt; type: number } | null = null;
 
@@ -86,7 +87,7 @@ async function setMode(m: Mode) {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach(n => { n.hidden = n.dataset.for !== m; });
   $('layers').hidden = m !== 'view'; $('model').hidden = m !== 'edit' && m !== '3d'; $('three').hidden = m !== '3d' && m !== 'walk'; $('hud').hidden = m !== 'walk';
   if (m === 'edit') { editor.setTool('select'); top.classList.remove('cross'); focusPlan(); } else tell();
-  view.draw(); levels(); palette.sync(false); power.sync(false); goods.sync();
+  view.draw(); levels(); palette.sync(false); power.sync(false); bills.sync(); goods.sync();
   if (m === '3d' || m === 'walk') {
     if (!v3 || !walker) {
       busy('3B motoru yükleniyor');
@@ -138,6 +139,7 @@ function modelChanged(refit: boolean) {
   if (mode === '3d') { load3(); palette.sync(true); power.sync(true); goods.sync(); }
   levels();
   if (mode === 'edit' && refit) focusPlan();
+  bills.sync();
 }
 /** Düzenlemeye geçince seçili kat planını ekrana getirir; aynı plana ikinci kez dokunmaz. */
 function focusPlan() { const b = editor.bounds(), k = JSON.stringify(b); if (b && planBounds === null) { planBounds = k; view.fit(b); } }
@@ -296,7 +298,7 @@ let bg = Number(store('kesat.zemin') ?? (matchMedia('(prefers-color-scheme: dark
 const paintBg = () => { view.bg = BGS[bg]; $('stage').style.background = `rgb(${BGS[bg]})`; view.draw(); v3?.dark(bg > 0); };
 $('bg').onclick = () => { bg = (bg + 1) % 3; store('kesat.zemin', String(bg)); paintBg(); };
 const small = matchMedia('(max-width: 820px)');
-const panel = () => { const c = document.body.classList; if (c.contains('carded')) { palette.show(false); power.hide(); goods.close(); c.remove('shut'); if (small.matches) c.add('sheet'); expanded(); return; } if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
+const panel = () => { const c = document.body.classList; if (c.contains('carded')) { palette.show(false); power.hide(); bills.hide(); goods.close(); c.remove('shut'); if (small.matches) c.add('sheet'); expanded(); return; } if (small.matches) c.toggle('sheet'); else c.toggle('shut'); expanded(); };
 const expanded = () => $('toggle').setAttribute('aria-expanded', String(small.matches ? document.body.classList.contains('sheet') : !document.body.classList.contains('shut')));
 $('toggle').onclick = panel; document.querySelectorAll<HTMLElement>('.panel').forEach(b => { b.onclick = panel; }); small.onchange = expanded; expanded();
 $('allOn').onclick = () => all(255); $('allOff').onclick = () => all(0); $('find').oninput = list;
@@ -322,8 +324,8 @@ addEventListener('keydown', e => {
   if (k === 'e' && (mode === 'walk' || mode === '3d')) return toggleFurn();
   if (k === 'n' && (mode === 'walk' || mode === '3d')) return toggleNight();
   if (mode === 'walk') return;
-  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'l' && !$('powerBtn').hidden) $('powerBtn').click(); else if (k === 'escape') { palette.show(false); power.hide(); goods.close(); } else if ((k === 'delete' || k === 'backspace') && editor.item >= 0) editor.remove(); else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); return; }
-  if (mode === 'edit') { if (k === 'escape') { if (goods.active) goods.close(); else editor.cancel(); } else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
+  if (mode === '3d') { if (k === 'f') v3?.fit(); else if (k === 't') v3?.fit(true); else if (k === 'b') $('paintBtn').click(); else if (k === 'l' && !$('powerBtn').hidden) $('powerBtn').click(); else if (k === 'escape') { palette.show(false); power.hide(); bills.hide(); goods.close(); } else if ((k === 'delete' || k === 'backspace') && editor.item >= 0) editor.remove(); else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); return; }
+  if (mode === 'edit') { if (k === 'escape') { if (bills.shown) bills.hide(); else if (goods.active) goods.close(); else editor.cancel(); } else if (k === 'r' && editor.item >= 0) editor.turn(editor.item, -Math.PI / 4); else if (k === 'delete' || k === 'backspace') editor.remove(); else if (k === 'd') editor.setTool('wall'); else if (k === 'f') { planBounds = null; focusPlan(); } return; }
   if (k === 'escape') { if (current) { current = null; tell(); view.draw(); } else setTool('pan'); }
   else if (k === 'enter' && current) { e.preventDefault(); finish(); }
   else if (k === 'backspace' && current) { current.pts.pop(); if (!current.pts.length) current = null; tell(); view.draw(); }
@@ -333,9 +335,10 @@ addEventListener('keydown', e => {
 try {
   view = new View($<HTMLCanvasElement>('gl'), top);
   editor = new Editor(view, (x, y, r) => pick(x, y, r, false).at, modelChanged, t => { hint.textContent = t; });
-  palette = new Palette(editor, () => v3, plan => { keep = true; editor.setPlan(plan); keep = false; }, () => { power.hide(); goods.stop(); editor.select(-1); goods.sync(); });
-  power = new PowerCard(() => v3, () => { palette.show(false); goods.stop(); editor.select(-1); goods.sync(); });
-  goods = new GoodsCard(editor, () => v3, () => (mode === 'edit' || mode === '3d' ? mode : null), t => { hint.textContent = t; }, () => { palette.show(false); power.hide(); if (mode === '3d') { topPlan(); if (!furn) toggleFurn(); } });
+  palette = new Palette(editor, () => v3, plan => { keep = true; editor.setPlan(plan); keep = false; }, () => { power.hide(); bills.hide(); goods.stop(); editor.select(-1); goods.sync(); });
+  bills = new BillCard(editor, () => v3, () => mode === '3d' || mode === 'edit', () => $('name').textContent ?? '', () => { palette.show(false); power.hide(); goods.stop(); editor.select(-1); goods.sync(); });
+  power = new PowerCard(() => v3, () => { palette.show(false); bills.hide(); goods.stop(); editor.select(-1); goods.sync(); });
+  goods = new GoodsCard(editor, () => v3, () => (mode === 'edit' || mode === '3d' ? mode : null), t => { hint.textContent = t; }, () => { palette.show(false); power.hide(); bills.hide(); if (mode === '3d') { topPlan(); if (!furn) toggleFurn(); } });
   editor.selected = () => goods.selected();
   view.overlay = overlay; paintBg();
   sample.value = SAMPLES[2][0]; void openSample(SAMPLES[2][0]);

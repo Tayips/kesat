@@ -67,6 +67,13 @@
       <h3>Toplam</h3><p id="powerCount"></p>
       <p>Bilgi için bir prize ya da lambaya tıklayın.</p>
     </section>
+    <section id="bill" class="card" aria-label="Metraj" hidden>
+      <div class="head"><h2>Metraj</h2><button id="billClose" class="x" aria-label="Kapat" title="Kapat (Esc)"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <div id="billParts"></div>
+      <button id="billSave" class="main">Excel dosyasını indir</button>
+      <div id="billBody"></div>
+      <p>Tam liste, fire oranları ve birim fiyat sütunu Excel dosyasındadır.</p>
+    </section>
     <section id="goods" class="card" aria-label="Eşya" hidden>
       <div class="head"><h2 id="goodsTitle"></h2><button id="goodsClose" class="x" aria-label="Kapat" title="Kapat (Esc)"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
       <div id="goodsBody"></div>
@@ -115,7 +122,7 @@
   </aside>
   <aside id="model" aria-label="Model" hidden>
     <h2>Model</h2>
-    <p id="stats"></p><p id="warn" hidden></p>
+    <p id="stats"></p><button id="billBtn" class="main">Metraj çıkar</button><p id="warn" hidden></p>
     <div id="inspect" hidden></div>
     <label class="field">Kat planı <select id="plan"></select></label>
     <label class="field">Binadaki yeri <select id="level"></select></label>

@@ -76,7 +76,16 @@ export class Editor {
   private offset(a: number, b: number): Pt { const k = `${a},${b}`; let o = this.aligned.get(k); if (!o) this.aligned.set(k, o = align(this.extract(a), this.extract(b))); return o; }
   /** 3B'de gösterilecek katlar. Seçili plan binanın parçası değilse yalnız o plan. */
   storeys(items = true): Storey[] {
-    const s = this.stack(), list = s.some(q => q.plan === this.plan) ? s : [{ plan: this.plan, level: 0, name: this.list[this.plan]?.name ?? '' }], at: Pt = [0, 0];
+    const s = this.stack(), list = s.some(q => q.plan === this.plan) ? s : [{ plan: this.plan, level: 0, name: this.list[this.plan]?.name ?? '' }]; return this.assemble(list, items);
+  }
+  /** Metrajı çıkarılabilecek planlar. use: başlangıçta seçili; binanın katları ve odası adlandırılmış ayrı yapılar (garaj gibi). */
+  sections(): { plan: number; name: string; use: boolean; storey: Storey }[] {
+    const s = this.stack(), inside = s.some(q => q.plan === this.plan), rest = this.list.map((_, i) => i).filter(i => !s.some(q => q.plan === i)), row = (f: Storey, name: string, use: boolean) => ({ plan: f.plan, name, use, storey: f });
+    if (this.plan < 0 || !this.list.length) return this.assemble([{ plan: this.plan, level: 0, name: '' }], true).map(f => row(f, 'Bütün çizim', true));
+    return [...(s.length ? this.assemble(s, true) : []).map((f, i) => row(f, s[i].name, inside)), ...rest.flatMap(i => this.assemble([{ plan: i, level: 0, name: '' }], true).map(f => { const own = f.floor.rooms.filter(r => r.name), p = this.list[i], big = own.find(r => /GARAJ|GARAGE|DEPO/i.test(r.name)) ?? own[0]; return row(f, p.name || (rest.length + s.length > 1 && big ? big.name : `Plan ${i + 1}`), i === this.plan || (inside && own.length > 0 && this.place.level[i] === undefined && levelOf(p.name) === null)); }))];
+  }
+  private assemble(list: { plan: number; level: number; name: string }[], items: boolean): Storey[] {
+    const at: Pt = [0, 0];
     return build(list.map((q, i): Part => {
       if (i) { const o = this.offset(list[i - 1].plan, q.plan), n = this.place.nudge[q.plan] ?? [0, 0]; at[0] += o[0] + n[0]; at[1] += o[1] + n[1]; }
       let model = q.plan === this.plan ? this.model : this.get(q.plan); const h = this.haul; if (h?.lifted && q.plan === this.plan) model = { ...model, items: model.items!.filter((_, j) => j !== h.i) }; let floor = q.plan === this.plan ? this.floor : this.floors.get(q.plan);

@@ -6,7 +6,7 @@ import type { Pt } from './scene/geom.ts';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Açık kartın örttüğü yer kadar modeli kaydırır. */
 export function coverBy(v: View3 | null) {
-  const card = [$('paint'), $('goods'), $('power')].find(c => !c.hidden); document.body.classList.toggle('carded', !!card);
+  const card = [$('paint'), $('goods'), $('power'), $('bill')].find(c => !c.hidden); document.body.classList.toggle('carded', !!card);
   if (!card) v?.cover(0, 0); else if (matchMedia('(max-width: 600px)').matches) v?.cover(0, card.offsetHeight + 8); else v?.cover(card.offsetWidth + 16, 0);
 }
 /** 3B'de seçili odanın zemin ve duvar seçenekleri. Seçim odanın içindeki bir noktayla tutulur. */

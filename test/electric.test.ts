@@ -27,6 +27,13 @@ it('müstakil ev: cihazlar katlara ayrılır, hatların linyesi bulunur', () => 
   const all = p.flatMap(q => q.wires); expect(all.length).toBeGreaterThan(200); expect(all.filter(q => q.circuit === LOOSE).length / all.length).toBeLessThan(0.05);
   const names = circuits(p).map(q => q.name); expect(names.slice(0, 5)).toEqual(['L1', 'L2', 'L3', 'L4', 'L5']); expect(names).toContain('OY3'); expect(names).toContain(WEAK);
 });
+it('her linyenin hattı kendi cihazlarına ulaşır ve boyu çizimdekinden uzun değildir', () => {
+  for (const f of ['ornek_2plus1_daire', 'ornek_3plus1_elektrik', 'ornek_mustakil_ev']) {
+    const { w } = load(f), lone = w.marks.filter(m => m.circuit && m.circuit !== WEAK && !w.wires.some(q => q.circuit === m.circuit && [q.a, q.b].some(p => Math.hypot(p[0] - m.at[0], p[1] - m.at[1]) < 0.05))); expect(lone.map(m => `${m.kind} ${m.circuit} ${m.at}`), f).toEqual([]);
+const L = (r: RegExp) => w.wires.filter(q => r.test(q.circuit)).reduce((t, q) => t + Math.hypot(q.a[0] - q.b[0], q.a[1] - q.b[1]), 0); // Beklenen boylar DXF çoklu çizgilerinden ayrıca hesaplandı.
+    const want: Record<string, number[]> = { ornek_2plus1_daire: [68.23, 55.1, 53.76], ornek_3plus1_elektrik: [81.69, 68.19, 65.08] }; if (want[f]) [/^L/, /^P/, /^OP/].forEach((r, i) => expect(L(r)).toBeCloseTo(want[f][i], 1)); else expect(L(/./)).toBeCloseTo(143.43 + 89.99 + 72.89 + 73.95 + L(/^Zayıf/), 0);
+  }
+});
 it('hatların köşeleri iki yönde de düzgün döner', () => {
   // Ters çizilen yay keskin açı yapar. Açı tam sıfırsa hat cihaza girip aynı yoldan döner, bu çizimde vardır.
   const { w } = load('ornek_2plus1_daire'), at = new Map<string, [number, number][]>(), key = (p: number[]) => p.map(v => v.toFixed(3)).join();

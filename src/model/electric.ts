@@ -25,8 +25,16 @@ const NAMES: [Gear | null, RegExp][] = [
 ];
 export function gearOf(name: string): Gear | null { const n = fold(name); return NAMES.find(([, r]) => r.test(n))?.[0] ?? null; }
 
+/** Blok adından cihazın tam adı. */
+function titleOf(kind: Gear, n: string): string {
+  if (kind === 'switch') return /KRUVAZE|INTERMEDIATE/.test(n) ? 'Kruvaze anahtar' : /VAVIEN|VAVIYEN|TWO WAY/.test(n) ? 'Vaviyen anahtar' : /KOMUTATOR|DOUBLE|IKILI/.test(n) ? 'Komütatör anahtar' : /\bADI\b|SINGLE/.test(n) ? 'Adi anahtar' : 'Anahtar';
+  if (kind === 'detector') return /DUMAN|SMOKE/.test(n) ? 'Duman dedektörü' : /\bISI\b|HEAT/.test(n) ? 'Isı dedektörü' : 'Dedektör';
+  if (kind === 'intercom') return /\bDIS\b/.test(n) ? 'Diafon, dış ünite' : /\bIC\b/.test(n) ? 'Diafon, iç ünite' : 'Diafon';
+  return GEAR[kind].name;
+}
+
 /** Çizimdeki sembol, metre. up: bloğun kendi +y yönü; duvara asılan sembollerde duvardan odaya bakar. */
-export interface Mark { kind: Gear; at: Pt; up: Pt; h: number | null; circuit: string; label: string; gangs: number }
+export interface Mark { kind: Gear; at: Pt; up: Pt; h: number | null; circuit: string; label: string; gangs: number; /** Sembolün türü: vaviyen anahtar, duman dedektörü gibi. */ title: string }
 export interface Wire { a: Pt; b: Pt; circuit: string }
 export interface Wiring { marks: Mark[]; wires: Wire[] }
 export const WEAK = 'Zayıf akım', LOOSE = 'Diğer';
@@ -43,22 +51,32 @@ export function wiring(s: Scene, k: number): Wiring {
     let h = b.tags.map(metres).find(q => q !== null) ?? null;
     if (h === null && !b.tags.length) { let d = 0.45; for (const n of notes) { const e = Math.hypot(n.at[0] - at[0], n.at[1] - at[1]); if (e < d) { d = e; h = n.h; } } }
     if (kind === 'socket' && /KLIMA|\bA C\b|AIR COND/.test(fold(label))) kind = 'ac';
-    marks.push({ kind, at, up: [b.m[2] / l, b.m[3] / l], h, circuit: circuit || (/^(data|wifi|rack|camera|intercom|detector|button|siren|firepanel)$/.test(kind) ? WEAK : ''), label, gangs: /KOMUTATOR|DOUBLE|IKILI/.test(fold(b.name)) ? 2 : 1 });
+    marks.push({ kind, at, up: [b.m[2] / l, b.m[3] / l], h, circuit: circuit || (/^(data|wifi|rack|camera|intercom|detector|button|siren|firepanel)$/.test(kind) ? WEAK : ''), label, gangs: /KOMUTATOR|DOUBLE|IKILI/.test(fold(b.name)) ? 2 : 1, title: titleOf(kind, fold(b.name)) });
   }
-  // Hatlar: uçları birbirine değen parçalar aynı linyedendir; panoda bütün linyeler buluştuğu için orada birleştirilmez.
-  const parts: { a: Pt; b: Pt; weak: boolean }[] = [], ok = names.map(n => LINE.test(n) && !NOT_LINE.test(n)), weak = names.map(n => WEAK_LAYER.test(n));
-  for (let i = 0; i < s.segs.length && parts.length < 20000; i += 5) { const l = s.segs[i + 4]; if (ok[l]) parts.push({ a: [s.segs[i] * k, s.segs[i + 1] * k], b: [s.segs[i + 2] * k, s.segs[i + 3] * k], weak: weak[l] }); }
-  for (const q of s.arcs) if (ok[q.layer] && parts.length < 20000) { const n = Math.max(1, Math.ceil(q.sweep / 0.5)), a0 = Math.atan2(q.p0[1] - q.c[1], q.p0[0] - q.c[0]), r = Math.hypot(q.p0[0] - q.c[0], q.p0[1] - q.c[1]), miss = (w: number) => Math.hypot(q.c[0] + Math.cos(a0 + w) * r - q.p1[0], q.c[1] + Math.sin(a0 + w) * r - q.p1[1]), sweep = miss(q.sweep) <= miss(-q.sweep) ? q.sweep : -q.sweep, pt = (i: number): Pt => (i === 0 ? [q.p0[0] * k, q.p0[1] * k] : i === n ? [q.p1[0] * k, q.p1[1] * k] : [(q.c[0] + Math.cos(a0 + sweep * i / n) * r) * k, (q.c[1] + Math.sin(a0 + sweep * i / n) * r) * k]); for (let i = 0; i < n; i++) parts.push({ a: pt(i), b: pt(i + 1), weak: weak[q.layer] }); }
-  const up = parts.map((_, i) => i), root = (i: number): number => (up[i] === i ? i : (up[i] = root(up[i]))), hubs = marks.filter(m => m.kind === 'panel' || m.kind === 'rack' || m.kind === 'firepanel'), ends = new Map<string, number>();
-  const cell = (p: Pt) => `${Math.round(p[0] / 0.02)},${Math.round(p[1] / 0.02)}`, hub = (p: Pt) => hubs.some(q => Math.hypot(q.at[0] - p[0], q.at[1] - p[1]) < 0.05);
-  parts.forEach((q, i) => { for (const p of [q.a, q.b]) { if (hub(p)) continue; const c = cell(p) + q.weak, j = ends.get(c); if (j === undefined) ends.set(c, i); else up[root(i)] = root(j); } });
-  const name = new Map<number, string>();
-  for (const m of marks) if (m.circuit) parts.forEach((q, i) => { if (q.weak === (m.circuit === WEAK) && Math.min(Math.hypot(q.a[0] - m.at[0], q.a[1] - m.at[1]), Math.hypot(q.b[0] - m.at[0], q.b[1] - m.at[1])) < 0.05 && !name.has(root(i))) name.set(root(i), m.circuit); });
-  return { marks, wires: parts.map((q, i) => ({ a: q.a, b: q.b, circuit: name.get(root(i)) ?? (q.weak ? WEAK : LOOSE) })) };
+  // Hatlar: birbirini izleyen parçalar tek çizgi nesnesidir (kol). Farklı linyeler aynı noktadan geçebildiği için kesişen kollar birleştirilmez; kol adını ucundaki cihazdan alır.
+  interface Run { layer: number; pts: Pt[]; circuit: string }
+  const runs: Run[] = [], ok = names.map(n => LINE.test(n) && !NOT_LINE.test(n)), weak = names.map(n => WEAK_LAYER.test(n)), same = (a: Pt, b: Pt, d = 1e-6) => Math.hypot(a[0] - b[0], a[1] - b[1]) < d, starts = new Map<string, Pt[]>(), key = (l: number, p: Pt) => `${l}/${Math.round(p[0] * 1e4)},${Math.round(p[1] * 1e4)}`;
+  const link = (l: number, a: Pt, b: Pt) => { const q = starts.get(key(l, a)); if (q) q.push(b); else starts.set(key(l, a), [b]); };
+  let n = 0, chain = false;
+  for (let i = 0; i < s.segs.length && n < 20000; i += 5) { const layer = s.segs[i + 4]; if (!ok[layer]) { chain = false; continue; } n++; const a: Pt = [s.segs[i] * k, s.segs[i + 1] * k], b: Pt = [s.segs[i + 2] * k, s.segs[i + 3] * k]; link(layer, a, b); link(layer, b, a); const last = runs.at(-1); if (chain && last?.layer === layer && same(last.pts.at(-1)!, a)) last.pts.push(b); else runs.push({ layer, pts: [a, b], circuit: '' }); chain = true; }
+  for (const q of s.arcs) if (ok[q.layer] && n < 20000) {
+    const c: Pt = [q.c[0] * k, q.c[1] * k], p0: Pt = [q.p0[0] * k, q.p0[1] * k], p1: Pt = [q.p1[0] * k, q.p1[1] * k], r = Math.hypot(p0[0] - c[0], p0[1] - c[1]);
+    // Çoklu çizginin yayı zaten kirişleriyle gelir; yalnız ayrı çizilmiş yaylar eklenir.
+    if ([p0, p1].some(p => starts.get(key(q.layer, p))?.some(z => Math.abs(Math.hypot(z[0] - c[0], z[1] - c[1]) - r) < r * 1e-3))) continue;
+    const m = Math.max(1, Math.ceil(q.sweep / 0.3)), a0 = Math.atan2(p0[1] - c[1], p0[0] - c[0]), miss = (w: number) => Math.hypot(c[0] + Math.cos(a0 + w) * r - p1[0], c[1] + Math.sin(a0 + w) * r - p1[1]), sweep = miss(q.sweep) <= miss(-q.sweep) ? q.sweep : -q.sweep; n += m;
+    runs.push({ layer: q.layer, circuit: '', pts: Array.from({ length: m + 1 }, (_, i): Pt => (i === 0 ? p0 : i === m ? p1 : [c[0] + Math.cos(a0 + sweep * i / m) * r, c[1] + Math.sin(a0 + sweep * i / m) * r])) });
+  }
+  const named = marks.filter(m => m.circuit), hubs = marks.filter(m => m.kind === 'panel' || m.kind === 'rack' || m.kind === 'firepanel'), mark = (r: Run, p: Pt) => named.find(m => (m.circuit === WEAK) === weak[r.layer] && same(m.at, p, 0.05))?.circuit ?? '';
+  for (const r of runs) { r.circuit = mark(r, r.pts.at(-1)!) || mark(r, r.pts[0]); if (!r.circuit) for (const p of r.pts) if ((r.circuit = mark(r, p))) break; }
+  // Ucunda cihaz olmayan kol, ucuna değen adı belli kolun linyesindendir. Panoda bütün linyeler buluştuğu için oradan geçilmez.
+  const at = new Map<string, Run[]>(), cell = (r: Run, p: Pt) => `${r.layer}/${Math.round(p[0] / 0.02)},${Math.round(p[1] / 0.02)}`, tips = (r: Run) => [r.pts[0], r.pts.at(-1)!].filter(p => !hubs.some(h => same(h.at, p, 0.05)));
+  for (const r of runs) for (const p of r.pts) { const c = cell(r, p), q = at.get(c); if (q) q.push(r); else at.set(c, [r]); }
+  for (let todo = runs.filter(r => !r.circuit), moved = true; moved && todo.length;) { moved = false; const next: Run[] = []; for (const r of todo) { const q = tips(r).flatMap(p => at.get(cell(r, p)) ?? []).find(z => z.circuit); if (q) { r.circuit = q.circuit; moved = true; } else next.push(r); } todo = next; }
+  return { marks, wires: runs.flatMap(r => r.pts.slice(1).map((b, i): Wire => ({ a: r.pts[i], b, circuit: r.circuit || (weak[r.layer] ? WEAK : LOOSE) }))) };
 }
 
 /** Yerine oturmuş cihaz. p: duvar yüzündeki ya da tavandaki nokta, a: odaya bakan yön, h: orta kot. */
-export interface Device { kind: Gear; at: Pt; p: Pt; a: number; h: number; circuit: string; label: string; gangs: number; drawn: boolean; room: string; /** Odanın sırası; dışarısı -2. */ place: number }
+export interface Device { kind: Gear; at: Pt; p: Pt; a: number; h: number; circuit: string; label: string; gangs: number; title: string; drawn: boolean; room: string; /** Odanın sırası; dışarısı -2. */ place: number }
 export interface Power { devices: Device[]; wires: Wire[]; top: number }
 /** Sembolleri verilen katın duvarlarına asar. box: planın sınırı; dışarıdaki lejant ve şemalar alınmaz. */
 export function mount(w: Wiring, m: Model, f: Floor, box: ArrayLike<number> | null): Power {
@@ -87,7 +105,7 @@ export function mount(w: Wiring, m: Model, f: Floor, box: ArrayLike<number> | nu
       if (best === reach && here === -2) continue;
     }
     if (!Number.isFinite(h)) h = 1;
-    devices.push({ kind: q.kind, at: q.at, p, a, h, circuit: q.circuit, label: q.label, gangs: q.gangs, drawn: q.h !== null, place: room, room: room >= 0 ? f.rooms[room].name : room === -2 ? 'Dışarı' : '' });
+    devices.push({ kind: q.kind, at: q.at, p, a, h, circuit: q.circuit, label: q.label, gangs: q.gangs, title: q.title, drawn: q.h !== null, place: room, room: room >= 0 ? f.rooms[room].name : room === -2 ? 'Dışarı' : '' });
   }
   if (!devices.length) return { devices, wires: [], top };
   const wires = w.wires.filter(q => near(q.a) && near(q.b));

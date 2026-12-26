@@ -243,7 +243,7 @@ export class View3 {
   }
   private rewire() {
     // Çizimde lamba yoksa odalara varsayılan lambalar yalnız yandıklarında görünür.
-    const extra = this.lamps.all.flatMap(q => { const f = this.list[q.level]; return q.device || !(this.night || this.lamps.isOn([q.key])) ? [] : [{ f, d: { kind: 'lamp' as const, at: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, p: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, a: 0, h: q.y - q.lo + 0.48, circuit: '', label: q.key, gangs: 1, drawn: false, room: '', place: q.room } }]; });
+    const extra = this.lamps.all.flatMap(q => { const f = this.list[q.level]; return q.device || !(this.night || this.lamps.isOn([q.key])) ? [] : [{ f, d: { kind: 'lamp' as const, at: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, p: [q.at[0] - f.at[0], q.at[1] - f.at[1]] as Pt, a: 0, h: q.y - q.lo + 0.48, circuit: '', label: q.key, gangs: 1, title: '', drawn: false, room: '', place: q.room } }]; });
     this.wiring.build(this.list, this.walking ? { ...this.power, only: null } : this.power, (d, f) => isLight(d) && this.lamps.isOn([d.label.includes(':oda') ? d.label : deviceKey(f.plan, d)]), extra); this.lamps.teach(this.scene); if (!this.wiring.group.parent) this.scene.add(this.wiring.group); this.r.shadowMap.needsUpdate = true; }
   private where(d: Device, f: Storey) { return new T.Vector3(d.p[0] + Math.cos(d.a) * 0.03 + f.at[0], f.z + d.h - (d.kind === 'lamp' ? 0.4 : 0), -d.p[1] - Math.sin(d.a) * 0.03 - f.at[1]); }
   /** Ekrandaki noktaya en yakın, duvar arkasında kalmayan cihaz. */
